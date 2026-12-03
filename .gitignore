@@ -158,3 +158,41 @@ history.txt
 # oss-maintainer local state
 .maintainer/profile.local.toml
 .maintainer/state/
+
+# Local runtime and generated data
+presenton_data/
+.next/
+frontend/.next/
+
+# Local backups, audits and generated artifacts
+*.bak
+*.backup*
+*.before-*
+*.zip
+*_backup*/
+*_backup-*/
+backups/
+repair/
+frontend-backup-*/
+open-notebook/
+FULL_AUDIT_*/
+_cloudflare_*/
+_flux_deploy_*/
+_research-workspace-patch/
+_infographic_v2_audit_*/
+cloudflare_extra_audit/
+
+# Temporary audit and diagnostic files
+.reports-backup-*/
+.research-workspace-backup-*/
+INFOGRAPHIC_*DIAGNOSTICS*.txt
+INFOGRAPHIC_*AUDIT*.txt
+REPORTS_DEEP_AUDIT.txt
+REPORT_ARCHITECTURE_AUDIT.txt
+RESEARCH_PLANNER_PREFLIGHT.txt
+RESEARCH_WORKSPACE_*.txt
+report-system-audit.txt
+flux_error_latest.txt
+NotebookHeader-misplaced-backup.txt
+reports_*_source.txt
+q

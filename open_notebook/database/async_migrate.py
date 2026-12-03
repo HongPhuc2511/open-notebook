@@ -1,4 +1,4 @@
-﻿"""
+"""
 Async migration system for SurrealDB using the official Python client.
 Based on patterns from sblpy migration system.
 """
@@ -122,85 +122,40 @@ class AsyncMigrationManager:
             AsyncMigration.from_file("open_notebook/database/migrations/24.surrealql"),
             AsyncMigration.from_file("open_notebook/database/migrations/25.surrealql"),
             AsyncMigration.from_file("open_notebook/database/migrations/26.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/27.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/28.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/29.surrealql"),
         ]
         self.down_migrations = [
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/1_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/2_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/3_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/4_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/5_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/6_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/7_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/8_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/9_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/10_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/11_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/12_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/13_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/14_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/15_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/16_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/17_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/18_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/19_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/20_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/21_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/22_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/23_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/24_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/25_down.surrealql"
-            ),            AsyncMigration.from_file(
-                "open_notebook/database/migrations/26_down.surrealql"
-            ),
+            AsyncMigration.from_file("open_notebook/database/migrations/1_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/2_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/3_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/4_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/5_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/6_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/7_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/8_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/9_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/10_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/11_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/12_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/13_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/14_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/15_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/16_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/17_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/18_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/19_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/20_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/21_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/22_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/23_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/24_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/25_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/26_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/27_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/28_down.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/29_down.surrealql"),
         ]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,

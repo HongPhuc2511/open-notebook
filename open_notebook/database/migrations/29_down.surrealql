@@ -1,0 +1,6 @@
+-- Roll back only tables introduced by migration 29.
+REMOVE TABLE research_task_output;
+REMOVE TABLE research_task_activity;
+REMOVE TABLE research_task_attachment;
+REMOVE TABLE research_task_reference;
+REMOVE TABLE research_task_note;

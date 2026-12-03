@@ -1,0 +1,42 @@
+-- Migration 27: Infographic artifact foundation
+
+-- 1. Main infographic artifact
+DEFINE TABLE IF NOT EXISTS infographic SCHEMALESS;
+
+DEFINE FIELD IF NOT EXISTS notebook_id ON infographic TYPE string;
+DEFINE FIELD IF NOT EXISTS title ON infographic TYPE string;
+DEFINE FIELD IF NOT EXISTS description ON infographic TYPE string;
+DEFINE FIELD IF NOT EXISTS status ON infographic TYPE string;
+DEFINE FIELD IF NOT EXISTS config ON infographic TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS content ON infographic TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS source_refs ON infographic TYPE array;
+DEFINE FIELD IF NOT EXISTS validation_report ON infographic TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS current_version ON infographic TYPE int;
+
+DEFINE INDEX IF NOT EXISTS infographic_notebook_updated
+ON infographic FIELDS notebook_id, updated;
+
+
+-- 2. Infographic version history
+DEFINE TABLE IF NOT EXISTS infographic_version SCHEMALESS;
+
+DEFINE FIELD IF NOT EXISTS infographic_id ON infographic_version TYPE string;
+DEFINE FIELD IF NOT EXISTS version ON infographic_version TYPE int;
+DEFINE FIELD IF NOT EXISTS snapshot ON infographic_version TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS change_summary ON infographic_version TYPE string;
+
+DEFINE INDEX IF NOT EXISTS infographic_version_parent
+ON infographic_version FIELDS infographic_id, version;
+
+
+-- 3. Infographic generation history
+DEFINE TABLE IF NOT EXISTS infographic_generation SCHEMALESS;
+
+DEFINE FIELD IF NOT EXISTS infographic_id ON infographic_generation TYPE string;
+DEFINE FIELD IF NOT EXISTS status ON infographic_generation TYPE string;
+DEFINE FIELD IF NOT EXISTS config ON infographic_generation TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS error ON infographic_generation TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS result_metadata ON infographic_generation TYPE object FLEXIBLE;
+
+DEFINE INDEX IF NOT EXISTS infographic_generation_parent
+ON infographic_generation FIELDS infographic_id, created;

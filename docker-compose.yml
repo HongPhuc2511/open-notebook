@@ -1,11 +1,11 @@
-services:
+﻿services:
   surrealdb:
     image: surrealdb/surrealdb:v2
     # Credentials default to root:root for a zero-config local setup. Before
     # exposing this instance to a network, set SURREAL_USER / SURREAL_PASSWORD
-    # in a .env file (see .env.example) — they are applied here and to the
+    # in a .env file (see .env.example) â€” they are applied here and to the
     # open_notebook service below, so the two always stay in sync.
-    # List (exec) form so each interpolated value stays a single argument —
+    # List (exec) form so each interpolated value stays a single argument â€”
     # a password containing spaces would otherwise be split into several.
     command: ["start", "--log", "info", "--user", "${SURREAL_USER:-root}", "--pass", "${SURREAL_PASSWORD:-root}", "rocksdb:/mydata/mydatabase.db"]
     user: root  # Required for bind mounts on Linux
@@ -32,6 +32,9 @@ services:
       # REQUIRED: Change this to your own secret string
       # This encrypts your API keys in the database
       - OPEN_NOTEBOOK_ENCRYPTION_KEY=change-me-to-a-secret-string
+      - GEMINI_API_KEY=
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_IMAGE_MODEL=${GEMINI_IMAGE_MODEL:-gemini-3-pro-image}
 
       # Database connection. SURREAL_USER / SURREAL_PASSWORD default to root:root
       # for local use; override them in a .env file before exposing the instance
@@ -60,3 +63,4 @@ services:
       - surrealdb
     restart: always
     pull_policy: always
+
