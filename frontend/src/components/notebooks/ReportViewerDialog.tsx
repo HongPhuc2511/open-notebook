@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Components } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
@@ -19,6 +19,8 @@ import {
   Check,
   FileDown,
   ChevronDown,
+  Loader2,
+  Send,
 } from 'lucide-react'
 
 import {
@@ -28,6 +30,7 @@ import {
 } from '@/components/ui/dialog'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { useNavigation } from '@/lib/hooks/use-navigation'
 import type { SourceListResponse } from '@/lib/types/api'
 
@@ -39,6 +42,10 @@ interface ReportViewerDialogProps {
   notebookId: string
   reportId: string
   sources: SourceListResponse[]
+  // Optional: shows a box to ask the AI to revise the report.
+  // Return false to keep the typed instruction (e.g. when the request failed).
+  onRevise?: (instruction: string) => Promise<boolean | void>
+  revising?: boolean
 }
 
 interface HeadingItem {
@@ -158,34 +165,125 @@ function escapeHtml(value: string) {
     .replace(/'/g, '&#039;')
 }
 
-function getExportStyles() {
+function getExportStyles(isWord: boolean) {
   return `
+    @page { size: 21cm 29.7cm; margin: 2cm; }
     body {
       font-family: Arial, "Times New Roman", sans-serif;
       color: #1e293b;
       font-size: 11pt;
-      line-height: 1.65;
-      margin: 28px 36px;
+      line-height: 1.5;
+      ${isWord ? '' : 'margin: 0;'}
     }
-    h1 { font-size: 22pt; margin: 22px 0 12px; }
-    h2 { font-size: 17pt; margin: 22px 0 10px; }
-    h3 { font-size: 14pt; margin: 18px 0 8px; }
-    p { margin: 0 0 10px; }
-    ul, ol { padding-left: 25px; margin: 8px 0 14px; }
-    li { margin-bottom: 5px; }
-    table { width: 100%; border-collapse: collapse; margin: 16px 0; }
-    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; }
-    th { background: #f1f5f9; }
-    blockquote { border-left: 3px solid #0d9488; padding-left: 14px; color: #475569; }
+    h1 { font-size: 20pt; font-weight: bold; color: #0f172a; margin: 18pt 0 8pt; }
+    h2 { font-size: 15pt; font-weight: bold; color: #0f172a; margin: 16pt 0 6pt; }
+    h3 { font-size: 12.5pt; font-weight: bold; color: #1e293b; margin: 12pt 0 4pt; }
+    h4 { font-size: 11pt; font-weight: bold; margin: 10pt 0 4pt; }
+    p { margin: 0 0 8pt; }
+    ul, ol { margin: 4pt 0 10pt 0; padding-left: 22pt; }
+    li { margin-bottom: 3pt; }
+    strong, b { font-weight: bold; color: #0f172a; }
+    em, i { font-style: italic; }
+    sup { font-size: 8pt; color: #0f766e; }
+    table { border-collapse: collapse; width: 100%; margin: 10pt 0; }
+    th, td { border: 1px solid #94a3b8; padding: 5pt 7pt; text-align: left; vertical-align: top; }
+    th { background: #e2e8f0; font-weight: bold; }
+    blockquote { margin: 8pt 0; padding-left: 12pt; border-left: 3px solid #0d9488; color: #475569; font-style: italic; }
     a { color: #0f766e; }
-    hr { border: 0; border-top: 1px solid #cbd5e1; margin: 20px 0; }
-    @page { size: A4; margin: 18mm 17mm; }
+    code { font-family: Consolas, "Courier New", monospace; font-size: 10pt; background: #f1f5f9; }
+    pre { font-family: Consolas, "Courier New", monospace; font-size: 10pt; background: #f1f5f9; padding: 8pt; white-space: pre-wrap; }
+    hr { border: 0; border-top: 1px solid #cbd5e1; margin: 14pt 0; }
+    .refs p { font-size: 10pt; margin: 0 0 4pt; }
     @media print {
-      body { margin: 0; }
       h1, h2, h3 { page-break-after: avoid; }
-      table, blockquote, img { page-break-inside: avoid; }
+      table, blockquote, pre { page-break-inside: avoid; }
     }
   `
+}
+
+// The on-screen markup carries Tailwind classes, citation buttons, ids and
+// wrappers that break formatting in Word/PDF. Keep semantic tags only.
+function cleanExportHtml(root: HTMLElement | null) {
+  if (!root) return ''
+
+  const clone = root.cloneNode(true) as HTMLElement
+
+  // Citation chips (buttons) become plain superscript numbers
+  clone.querySelectorAll('button').forEach((button) => {
+    const sup = document.createElement('sup')
+    const label = (button.textContent || '').replace(/[\[\]]/g, '').trim()
+    sup.textContent = label ? `[${label}]` : ''
+    button.replaceWith(sup)
+  })
+
+  clone.querySelectorAll('svg, script, style, iframe').forEach((node) => node.remove())
+
+  // Unwrap layout-only divs (e.g. the scroll wrapper around tables)
+  clone.querySelectorAll('div').forEach((div) => {
+    while (div.firstChild) {
+      div.parentNode?.insertBefore(div.firstChild, div)
+    }
+    div.remove()
+  })
+
+  // Keep only real http(s) links; internal links become plain text
+  clone.querySelectorAll('a').forEach((anchor) => {
+    const href = anchor.getAttribute('href') || ''
+    if (!/^https?:/i.test(href)) {
+      anchor.replaceWith(...Array.from(anchor.childNodes))
+    }
+  })
+
+  // Drop presentation attributes (class, style, id, data-*, aria-* ...)
+  clone.querySelectorAll('*').forEach((node) => {
+    const tag = node.tagName
+    const keep =
+      tag === 'A' ? ['href'] : tag === 'TD' || tag === 'TH' ? ['colspan', 'rowspan'] : []
+    Array.from(node.attributes).forEach((attr) => {
+      if (!keep.includes(attr.name)) node.removeAttribute(attr.name)
+    })
+  })
+
+  // Word ignores most table CSS, so set the borders explicitly
+  clone.querySelectorAll('table').forEach((table) => {
+    table.setAttribute('border', '1')
+    table.setAttribute('cellspacing', '0')
+    table.setAttribute('cellpadding', '6')
+    table.setAttribute('width', '100%')
+  })
+
+  return clone.innerHTML
+}
+
+function buildExportDocument(
+  title: string,
+  bodyHtml: string,
+  referencesHtml: string,
+  isWord: boolean
+) {
+  const wordNamespaces = isWord
+    ? ' xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"'
+    : ''
+  const wordMeta = isWord
+    ? '<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->'
+    : ''
+  // The report text usually starts with its own title heading
+  const titleHtml = /^\s*<h1[\s>]/i.test(bodyHtml) ? '' : `<h1>${escapeHtml(title)}</h1>`
+
+  return `<!DOCTYPE html>
+<html${wordNamespaces}>
+  <head>
+    <meta charset="UTF-8" />
+    <title>${escapeHtml(title)}</title>
+    ${wordMeta}
+    <style>${getExportStyles(isWord)}</style>
+  </head>
+  <body>
+    ${titleHtml}
+    ${bodyHtml}
+    ${referencesHtml}
+  </body>
+</html>`
 }
 
 export function ReportViewerDialog({
@@ -196,6 +294,8 @@ export function ReportViewerDialog({
   notebookId,
   reportId,
   sources,
+  onRevise,
+  revising = false,
 }: ReportViewerDialogProps) {
   const router = useRouter()
   const navigation = useNavigation()
@@ -206,6 +306,7 @@ export function ReportViewerDialog({
   const [activeHeading, setActiveHeading] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false)
+  const [instruction, setInstruction] = useState('')
 
   const reportTitle = title || 'Untitled report'
 
@@ -355,27 +456,31 @@ export function ReportViewerDialog({
     window.setTimeout(() => setCopied(false), 1800)
   }
 
-  // Tạo nội dung HTML dùng chung cho PDF và Word.
-  const getExportHtml = () => {
-    const articleHtml = articleRef.current?.innerHTML ?? ''
+  // Build the export document from the rendered markdown only (no UI chrome).
+  const getExportHtml = (isWord: boolean) => {
+    const markdownEl =
+      articleRef.current?.querySelector<HTMLElement>('.report-markdown') ?? null
 
-    return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="UTF-8" />
-          <title>${escapeHtml(reportTitle)}</title>
-          <style>${getExportStyles()}</style>
-        </head>
-        <body>
-          <h1>${escapeHtml(reportTitle)}</h1>
-          ${articleHtml}
-        </body>
-      </html>
-    `
+    const referencesHtml =
+      citations.length > 0
+        ? `<div class="refs"><h2>Tài liệu tham khảo</h2>${citations
+            .map((citation, index) => {
+              const label = escapeHtml(getCitationLabel(citation))
+              const url = citation.url ? ` - ${escapeHtml(citation.url)}` : ''
+              return `<p>[${citation.n ?? index + 1}] ${label}${url}</p>`
+            })
+            .join('')}</div>`
+        : ''
+
+    return buildExportDocument(
+      reportTitle,
+      cleanExportHtml(markdownEl),
+      referencesHtml,
+      isWord
+    )
   }
 
-  // PDF: mở hộp thoại in để người dùng chọn Save as PDF.
+  // PDF: open the print dialog so the user can choose Save as PDF.
   const handleExportPdf = () => {
     const printWindow = window.open('', '_blank')
 
@@ -385,20 +490,17 @@ export function ReportViewerDialog({
     }
 
     printWindow.document.open()
-    printWindow.document.write(getExportHtml())
+    printWindow.document.write(getExportHtml(false))
     printWindow.document.close()
-
-    printWindow.onload = () => {
-      printWindow.focus()
-      printWindow.print()
-    }
+    printWindow.focus()
+    window.setTimeout(() => printWindow.print(), 400)
 
     setDownloadMenuOpen(false)
   }
 
-  // Word: xuất tài liệu HTML tương thích Microsoft Word.
+  // Word: Microsoft Office flavoured HTML saved as .doc
   const handleExportDoc = () => {
-    const html = getExportHtml()
+    const html = getExportHtml(true)
     const blob = new Blob(['\ufeff', html], {
       type: 'application/msword;charset=utf-8',
     })
@@ -414,6 +516,16 @@ export function ReportViewerDialog({
     URL.revokeObjectURL(url)
 
     setDownloadMenuOpen(false)
+  }
+
+  // Send the revision request to the AI; clear the box only on success
+  const submitRevision = async (event: FormEvent) => {
+    event.preventDefault()
+    const text = instruction.trim()
+    if (!text || !onRevise || revising) return
+
+    const ok = await onRevise(text)
+    if (ok !== false) setInstruction('')
   }
 
   const handleShare = async () => {
@@ -878,6 +990,34 @@ export function ReportViewerDialog({
             </article>
           </main>
         </div>
+
+        {onRevise && (
+          <form
+            onSubmit={submitRevision}
+            className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white px-3 py-2.5 sm:px-4"
+          >
+            <Input
+              value={instruction}
+              onChange={(event) => setInstruction(event.target.value)}
+              disabled={revising}
+              placeholder="Nhờ AI chỉnh sửa báo cáo, ví dụ: rút gọn phần 2, thêm mục kết luận..."
+              className="h-9 flex-1 text-[12px]"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={revising || !instruction.trim()}
+              className="h-9 gap-1.5"
+            >
+              {revising ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              <span className="hidden text-[12px] sm:inline">Gửi</span>
+            </Button>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   )

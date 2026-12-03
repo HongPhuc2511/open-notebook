@@ -247,6 +247,32 @@ export function StudioColumn({
     return typeof content === 'string' ? content : ''
   }
 
+  // Ask the AI to revise the opened report. The backend also refreshes the
+  // mirrored source, so chat sees the new content.
+  const [revisingReport, setRevisingReport] = useState(false)
+  const handleReviseReport = async (instruction: string): Promise<boolean> => {
+    if (!selectedReport) return false
+
+    setRevisingReport(true)
+    try {
+      const updated = await reportsApi.revise(selectedReport.id, instruction)
+      setSelectedReport(updated)
+      setReports((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      )
+      toast.success(tr('Đã cập nhật báo cáo', 'Report updated'))
+      return true
+    } catch (error) {
+      const detail = (
+        error as { response?: { data?: { detail?: string } } }
+      )?.response?.data?.detail
+      toast.error(detail || tr('Không sửa được báo cáo', 'Failed to revise report'))
+      return false
+    } finally {
+      setRevisingReport(false)
+    }
+  }
+
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [noteToDelete, setNoteToDelete] = useState<string | null>(null)
   const [noteToRename, setNoteToRename] = useState<NoteResponse | null>(null)
@@ -864,6 +890,8 @@ export function StudioColumn({
         }
         notebookId={notebookId}
         reportId={selectedReport?.id ?? ''}
+        onRevise={handleReviseReport}
+        revising={revisingReport}
         sources={sources ?? []}
       />
     </>

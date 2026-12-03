@@ -31,6 +31,16 @@ class ReportUpdate(BaseModel):
     config: dict[str, Any] | None = None
 
 
+class ReportReviseRequest(BaseModel):
+    instruction: str = Field(
+        ..., min_length=1, max_length=2000, description="What to change in the report"
+    )
+    model_id: str | None = Field(None, description="Override the LLM model")
+    source_ids: list[str] | None = Field(
+        None, description="Optional sources the AI may use (defaults to the report's own)"
+    )
+
+
 class ReportResponse(BaseModel):
     id: str
     notebook_id: str
