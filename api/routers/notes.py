@@ -8,6 +8,7 @@ from loguru import logger
 from api.models import (
     FlashcardsRequest,
     MindMapRequest,
+    MindMapReviseRequest,
     NoteCreate,
     NoteResponse,
     NoteUpdate,
@@ -345,6 +346,89 @@ async def generate_mindmap(req: MindMapRequest):
         logger.error(f"Error generating mind map: {str(e)}")
         raise HTTPException(
             status_code=500, detail=f"Error generating mind map: {str(e)}"
+        )
+
+
+MINDMAP_REVISE_PROMPT = """You are editing an existing mind map written as a Markdown outline.
+You get the CURRENT MIND MAP, the USER REQUEST, and optionally SOURCES.
+Rules:
+- Apply ONLY the changes the user asked for; keep every other node unchanged.
+- Keep the SAME language as the current mind map.
+- Keep the format: line 1 is a single '# ' heading, branches are '## ' headings,
+  sub-branches are '- ' bullets (nested by two spaces, max 3 levels).
+- Every node stays a short phrase (max 10 words).
+- New facts may only come from SOURCES (if given) or from the user request itself.
+- Output ONLY the full updated Markdown outline. No code fences, no explanations."""
+
+
+@router.post("/notes/{note_id}/mindmap/revise", response_model=NoteResponse)
+async def revise_mindmap(note_id: str, req: MindMapReviseRequest):
+    """Let the AI revise an existing mind map note following a user instruction."""
+    try:
+        from open_notebook.graphs.prompt import graph as prompt_graph
+
+        _guard_topic(req.instruction)
+
+        note = await Note.get(note_id)
+        if note.note_type != "mindmap" or not (note.content or "").strip():
+            raise HTTPException(status_code=400, detail="Note is not a mind map")
+
+        parts = [
+            f"CURRENT MIND MAP:\n{note.content}",
+            f"USER REQUEST:\n{req.instruction.strip()}",
+        ]
+
+        # Optional grounding sources (same char budget logic as generation)
+        if req.source_ids:
+            sources = [await Source.get(sid) for sid in req.source_ids]
+            sources = [s for s in sources if s.full_text and s.full_text.strip()]
+            if sources:
+                per_source = MINDMAP_MAX_CHARS // len(sources)
+                parts.append(
+                    "SOURCES:\n"
+                    + "\n\n".join(
+                        f"## {s.title or 'Untitled'}\n\n{(s.full_text or '')[:per_source]}"
+                        for s in sources
+                    )
+                )
+
+        result = await prompt_graph.ainvoke(  # type: ignore[call-overload]
+            {
+                "input_text": "\n\n".join(parts),
+                "prompt": MINDMAP_REVISE_PROMPT + "\n" + STUDIO_SAFETY_RULE,
+            },
+            config={"configurable": {"model_id": req.model_id}},
+        )
+        outline = _clean_outline(result.get("output", ""))
+        if not outline:
+            raise HTTPException(
+                status_code=502, detail="Model returned an empty mind map"
+            )
+
+        m = re.match(r"#\s+(.+)", outline)
+        note.content = outline
+        if m:
+            note.title = m.group(1).strip()
+        await note.save()
+
+        return NoteResponse(
+            id=note.id or "",
+            title=note.title,
+            content=note.content,
+            note_type=note.note_type,
+            created=str(note.created),
+            updated=str(note.updated),
+        )
+    except HTTPException:
+        raise
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Mind map or source not found")
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.error(f"Error revising mind map: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Error revising mind map: {str(e)}"
         )
 
 

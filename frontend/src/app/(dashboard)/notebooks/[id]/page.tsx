@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import type { ReportGenerationRequest } from '@/components/notebooks/ReportCreationDialog'
 import { reportsApi } from '@/lib/api/reports'
 import { toast } from 'sonner'
+import { useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { NotebookHeader } from '../components/NotebookHeader'
@@ -154,6 +155,8 @@ export default function NotebookPage() {
     'sources' | 'notes' | 'chat'
   >('chat')
 
+  const queryClient = useQueryClient()
+
   // Reports generation request
   const [reportRequest, setReportRequest] = useState<{
     id: string
@@ -202,13 +205,18 @@ export default function NotebookPage() {
 
         toast.success('Report đã được lưu thành công!')
         window.dispatchEvent(new Event('notebook-reports-updated'))
+        // The backend mirrors the report as a source: refresh source lists
+        queryClient.invalidateQueries({
+          predicate: (q) =>
+            JSON.stringify(q.queryKey).toLowerCase().includes('source'),
+        })
         console.info('Saved Report:', savedReport.id)
       } catch (error) {
         console.error('Failed to save Report:', error)
         toast.error('Không thể lưu Report. Vui lòng thử lại.')
       }
     },
-    [notebookId]
+    [notebookId, queryClient]
   )
 
   // Desktop column widths

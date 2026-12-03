@@ -28,4 +28,14 @@ export const mindmapApi = {
     const { data } = await apiClient.get<NoteResponse>('/notes/' + encodeURIComponent(noteId))
     return data
   },
+
+  // Ask the AI to revise an existing mind map (returns the updated note)
+  revise: async (noteId: string, instruction: string, sourceIds?: string[]) => {
+    const { data } = await apiClient.post<NoteResponse>(
+      '/notes/' + encodeURIComponent(noteId) + '/mindmap/revise',
+      { instruction, source_ids: sourceIds },
+      { timeout: 180000 }
+    )
+    return data
+  },
 }

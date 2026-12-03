@@ -39,7 +39,7 @@ import { useNotebookColumnsStore } from '@/lib/stores/notebook-columns-store'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { useDeleteNote, useUpdateNote } from '@/lib/hooks/use-notes'
 import { RenameOutputDialog } from '@/components/notebooks/RenameOutputDialog'
-import { useGenerateMindMap } from '@/lib/hooks/use-mindmap'
+import { useGenerateMindMap, useReviseMindMap } from '@/lib/hooks/use-mindmap'
 import { mindmapApi } from '@/lib/api/mindmap'
 import { quizApi, parseQuiz, type QuizData } from '@/lib/api/quiz'
 import { useGenerateQuiz } from '@/lib/hooks/use-quiz'
@@ -154,6 +154,7 @@ export function StudioColumn({
   const [mindMap, setMindMap] = useState<{
     title?: string | null
     markdown: string
+    noteId?: string
   } | null>(null)
 
   const [flashConfigOpen, setFlashConfigOpen] = useState(false)
@@ -251,6 +252,7 @@ export function StudioColumn({
   const [noteToRename, setNoteToRename] = useState<NoteResponse | null>(null)
 
   const generateMindMap = useGenerateMindMap()
+  const reviseMindMap = useReviseMindMap()
   const generateQuiz = useGenerateQuiz()
   const generateFlashcards = useGenerateFlashcards()
   const deleteNote = useDeleteNote()
@@ -293,6 +295,7 @@ export function StudioColumn({
         setMindMap({
           title: note.title,
           markdown: note.content ?? '',
+          noteId: note.id,
         })
         setMindMapOpen(true)
       } else {
@@ -315,12 +318,37 @@ export function StudioColumn({
       setMindMap({
         title: full.title,
         markdown: full.content ?? '',
+        noteId: note.id,
       })
       setMindMapOpen(true)
     } catch {
       toast.error(
         tr('Không mở được sơ đồ tư duy', 'Failed to open mind map')
       )
+    }
+  }
+
+  // Ask the AI to revise the opened mind map, then show the updated result
+  const handleReviseMindMap = async (instruction: string): Promise<boolean> => {
+    if (!mindMap?.noteId) return false
+
+    try {
+      const updated = await reviseMindMap.mutateAsync({
+        noteId: mindMap.noteId,
+        instruction,
+        sourceIds: defaultSelectedIds,
+      })
+
+      setMindMap({
+        title: updated.title,
+        markdown: updated.content ?? '',
+        noteId: updated.id,
+      })
+      toast.success(tr('Đã cập nhật sơ đồ tư duy', 'Mind map updated'))
+      return true
+    } catch {
+      // Error toast is shown by the hook.
+      return false
     }
   }
 
@@ -760,6 +788,8 @@ export function StudioColumn({
         onOpenChange={setMindMapOpen}
         title={mindMap?.title}
         markdown={mindMap?.markdown ?? ''}
+        onRevise={mindMap?.noteId ? handleReviseMindMap : undefined}
+        revising={reviseMindMap.isPending}
       />
 
       <QuizConfigDialog

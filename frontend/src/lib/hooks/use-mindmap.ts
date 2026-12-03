@@ -23,3 +23,24 @@ export function useGenerateMindMap() {
     onError: (error) => toast.error(errorMessage(error)),
   })
 }
+
+export function useReviseMindMap() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      noteId,
+      instruction,
+      sourceIds,
+    }: {
+      noteId: string
+      instruction: string
+      sourceIds?: string[]
+    }) => mindmapApi.revise(noteId, instruction, sourceIds),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        predicate: (q) => JSON.stringify(q.queryKey).toLowerCase().includes('note'),
+      })
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+}

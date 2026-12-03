@@ -5,6 +5,10 @@ from loguru import logger
 from api.models_reports import ReportCreate, ReportResponse, ReportUpdate
 from open_notebook.domain.notebook import Notebook
 from open_notebook.domain.report import Report
+from open_notebook.reports.source_sync import (
+    delete_report_source,
+    sync_report_source,
+)
 from open_notebook.exceptions import (
     InvalidInputError,
     NotFoundError,
@@ -43,6 +47,11 @@ async def create_report(request: ReportCreate):
             config=request.config,
         )
         await report.save()
+        # Mirror the report as a Source so AI can read it (best effort)
+        try:
+            await sync_report_source(report)
+        except Exception:
+            logger.exception("Unable to mirror report as source")
         return to_response(report)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Notebook not found")
@@ -99,9 +108,18 @@ async def update_report(report_id: str, request: ReportUpdate):
         if "status" in fields and request.status is not None:
             report.status = request.status
         if "config" in fields and request.config is not None:
+            # Keep the link to the mirrored source if the client omits it
+            previous_source_id = (report.config or {}).get("source_id")
             report.config = request.config
+            if previous_source_id and "source_id" not in report.config:
+                report.config = {**report.config, "source_id": previous_source_id}
 
         await report.save()
+        # Refresh the mirrored source when the report content changed
+        try:
+            await sync_report_source(report)
+        except Exception:
+            logger.exception("Unable to refresh report source")
         return to_response(report)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Report not found")
@@ -118,6 +136,8 @@ async def update_report(report_id: str, request: ReportUpdate):
 async def delete_report(report_id: str):
     try:
         report = await Report.get(report_id)
+        # Remove the mirrored source together with the report
+        await delete_report_source(report)
         await report.delete_with_children()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     except NotFoundError:
