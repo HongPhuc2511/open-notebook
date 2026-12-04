@@ -51,3 +51,42 @@ docs
 *.swo
 *~
 .DS_Store
+
+# Local backups, nested clone and runtime data (excluded from Docker build context)
+/frontend-backup-*/
+/open-notebook/
+/presenton_data/
+/surreal_data_dev/
+/.next/
+/.codex/
+/.reports-backup-*/
+/open_notebook.egg-info/
+
+# Additional build-context optimization
+**/node_modules
+**/.next
+**/dist
+**/out
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/test-results
+**/*.tsbuildinfo
+
+# Local archives and backups
+*.zip
+*-backup-*
+.research-workspace-backup-*
+.reports-backup-*
+FULL_AUDIT_*/
+*_AUDIT_*/
+*_audit_*/
+_cloudflare_flux_backup_*/
+_flux_deploy_backup_*/
+
+# Nested repository and local development artifacts
+/open-notebook/
+/backups/
+/.codex/
+/research-workspace-patch.zip

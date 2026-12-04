@@ -1,0 +1,46 @@
+-- Research Workspace extension tables. Existing Planner tables are untouched.
+DEFINE TABLE research_task_note SCHEMAFULL;
+DEFINE FIELD task_id ON research_task_note TYPE string;
+DEFINE FIELD title ON research_task_note TYPE string DEFAULT "Research notes";
+DEFINE FIELD content ON research_task_note TYPE string DEFAULT "";
+DEFINE FIELD created_at ON research_task_note TYPE datetime DEFAULT time::now();
+DEFINE FIELD updated_at ON research_task_note TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_task_note_task ON research_task_note FIELDS task_id;
+
+DEFINE TABLE research_task_reference SCHEMAFULL;
+DEFINE FIELD task_id ON research_task_reference TYPE string;
+DEFINE FIELD title ON research_task_reference TYPE string;
+DEFINE FIELD url ON research_task_reference TYPE option<string>;
+DEFINE FIELD citation ON research_task_reference TYPE option<string>;
+DEFINE FIELD note ON research_task_reference TYPE option<string>;
+DEFINE FIELD created_at ON research_task_reference TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_task_reference_task ON research_task_reference FIELDS task_id;
+
+DEFINE TABLE research_task_attachment SCHEMAFULL;
+DEFINE FIELD task_id ON research_task_attachment TYPE string;
+DEFINE FIELD filename ON research_task_attachment TYPE string;
+DEFINE FIELD stored_name ON research_task_attachment TYPE string;
+DEFINE FIELD relative_path ON research_task_attachment TYPE string;
+DEFINE FIELD mime_type ON research_task_attachment TYPE option<string>;
+DEFINE FIELD size_bytes ON research_task_attachment TYPE int DEFAULT 0;
+DEFINE FIELD created_at ON research_task_attachment TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_task_attachment_task ON research_task_attachment FIELDS task_id;
+
+DEFINE TABLE research_task_activity SCHEMAFULL;
+DEFINE FIELD task_id ON research_task_activity TYPE string;
+DEFINE FIELD action ON research_task_activity TYPE string;
+DEFINE FIELD summary ON research_task_activity TYPE string;
+DEFINE FIELD details ON research_task_activity TYPE option<string>;
+DEFINE FIELD created_at ON research_task_activity TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_task_activity_task ON research_task_activity FIELDS task_id;
+DEFINE INDEX research_task_activity_created ON research_task_activity FIELDS created_at;
+
+DEFINE TABLE research_task_output SCHEMAFULL;
+DEFINE FIELD task_id ON research_task_output TYPE string;
+DEFINE FIELD title ON research_task_output TYPE string;
+DEFINE FIELD output_type ON research_task_output TYPE string DEFAULT "note";
+DEFINE FIELD content ON research_task_output TYPE string DEFAULT "";
+DEFINE FIELD artifact_id ON research_task_output TYPE option<string>;
+DEFINE FIELD created_at ON research_task_output TYPE datetime DEFAULT time::now();
+DEFINE FIELD updated_at ON research_task_output TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_task_output_task ON research_task_output FIELDS task_id;
