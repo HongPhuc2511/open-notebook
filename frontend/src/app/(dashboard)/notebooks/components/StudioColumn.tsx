@@ -12,7 +12,6 @@ import {
   Sparkles,
   Trash2,
   FileText,
-  Image as ImageIcon,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -70,8 +69,6 @@ import {
 } from '@/components/notebooks/ReportCreationDialog'
 import { ReportViewerDialog } from '@/components/notebooks/ReportViewerDialog'
 
-import { InfographicCreationDialog, type InfographicGenerationRequest } from '@/components/notebooks/InfographicCreationDialog'
-import { InfographicViewerDialog, type InfographicArtifact } from '@/components/notebooks/InfographicViewerDialog'
 import { ResearchPlannerDialog } from '@/components/notebooks/ResearchPlannerDialog'
 interface StudioColumnProps {
   sources?: SourceListResponse[]
@@ -176,11 +173,6 @@ export function StudioColumn({
 
   const [reportConfigOpen, setReportConfigOpen] = useState(false)
   const [researchPlannerOpen, setResearchPlannerOpen] = useState(false)
-
-
-  const [infographicConfigOpen, setInfographicConfigOpen] = useState(false)
-  const [selectedInfographic, setSelectedInfographic] = useState<InfographicArtifact | null>(null)
-  const [infographicSubmitting, setInfographicSubmitting] = useState(false)
   // Studio Outputs - Reports
   const [reports, setReports] = useState<ReportResponse[]>([])
   const [reportsLoading, setReportsLoading] = useState(true)
@@ -507,12 +499,6 @@ export function StudioColumn({
       label: tr('BÃƒÂ¡o cÃƒÂ¡o', 'Reports'),
       icon: FileText,
       onClick: () => setReportConfigOpen(true),
-    },
-    {
-      id: 'infographic',
-      label: tr('Infographic', 'Infographic'),
-      icon: ImageIcon,
-      onClick: () => setInfographicConfigOpen(true),
     },
     {
       id: 'research-planner',
@@ -844,83 +830,6 @@ export function StudioColumn({
         sources={sources ?? []}
         defaultSelectedIds={defaultSelectedIds}
         onSubmit={onGenerateReport}
-      />
-
-      <InfographicCreationDialog
-        open={infographicConfigOpen}
-        onOpenChange={setInfographicConfigOpen}
-        sources={sources ?? []}
-        defaultSelectedIds={defaultSelectedIds}
-        isSubmitting={infographicSubmitting}
-        onSubmit={async (request: InfographicGenerationRequest) => {
-          setInfographicSubmitting(true)
-          try {
-            const config = {
-              language: request.language,
-              aspectRatio: request.aspectRatio,
-              style: request.style,
-              detail: request.detail,
-              layout: request.layout,
-              imageCount: request.imageCount,
-              outputFormat: request.outputFormat,
-              preserveAllContent: request.preserveAllContent,
-              instructions: request.instructions,
-            }
-            const createResponse = await fetch('/api/infographics', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({
-                notebook_id: notebookId,
-                title: request.title,
-                description: '',
-                config,
-                source_refs: request.sourceIds.map((source_id) => ({ source_id })),
-              }),
-            })
-            if (!createResponse.ok) {
-              const body = await createResponse.json().catch(() => ({}))
-              throw new Error(body.detail || `Create failed (${createResponse.status})`)
-            }
-            const artifact = await createResponse.json()
-            const generateResponse = await fetch(
-              `/api/infographics/${encodeURIComponent(artifact.id)}/generate`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({
-                  instructions: request.instructions,
-                  source_ids: request.sourceIds,
-                }),
-              }
-            )
-            if (!generateResponse.ok) {
-              const body = await generateResponse.json().catch(() => ({}))
-              throw new Error(body.detail || `Generation failed (${generateResponse.status})`)
-            }
-            const result = await generateResponse.json()
-            setSelectedInfographic(result.infographic)
-            setInfographicConfigOpen(false)
-            toast.success(
-              `ÄÃ£ táº¡o Infographic vá»›i ${result.infographic?.content?.pages?.length ?? 0} trang.`
-            )
-          } catch (error) {
-            console.error('Infographic generation failed:', error)
-            toast.error(error instanceof Error ? error.message : 'KhÃ´ng thá»ƒ táº¡o Infographic')
-          } finally {
-            setInfographicSubmitting(false)
-          }
-        }}
-      />
-
-      <InfographicViewerDialog
-        open={selectedInfographic !== null}
-        onOpenChange={(open) => {
-          if (!open) setSelectedInfographic(null)
-        }}
-        artifact={selectedInfographic}
-        onSaved={(saved) => setSelectedInfographic(saved)}
       />
 
       <ReportViewerDialog

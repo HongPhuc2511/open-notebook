@@ -31,8 +31,7 @@ from api.routers import (
     embedding,
     embedding_rebuild,
     episode_profiles,
-    infographic_generation,
-    infographics,
+
     insights,
     languages,
     models,
@@ -408,8 +407,7 @@ app.include_router(credentials.router, prefix="/api", tags=["credentials"])
 app.include_router(providers.router, prefix="/api", tags=["providers"])
 app.include_router(reports.router, prefix="/api", tags=["reports"])
 app.include_router(research_planner.router, prefix="/api", tags=["research-planner"])
-app.include_router(infographics.router, prefix="/api", tags=["infographics"])
-app.include_router(infographic_generation.router, prefix="/api", tags=["infographic-generation"])
+
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(languages.router, prefix="/api", tags=["languages"])
 
