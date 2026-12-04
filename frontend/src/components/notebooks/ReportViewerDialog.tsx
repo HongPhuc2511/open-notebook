@@ -44,7 +44,7 @@ interface ReportViewerDialogProps {
   sources: SourceListResponse[]
   // Optional: shows a box to ask the AI to revise the report.
   // Return false to keep the typed instruction (e.g. when the request failed).
-  onRevise?: (instruction: string) => Promise<boolean | void>
+  onRevise?: (instruction: string, useSources: boolean) => Promise<boolean | void>
   revising?: boolean
 }
 
@@ -307,6 +307,7 @@ export function ReportViewerDialog({
   const [copied, setCopied] = useState(false)
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false)
   const [instruction, setInstruction] = useState('')
+  const [useSources, setUseSources] = useState(false)
 
   const reportTitle = title || 'Untitled report'
 
@@ -389,7 +390,8 @@ export function ReportViewerDialog({
 
     const elements = headings
       .map((heading) =>
-        root.querySelector<HTMLElement>(`#${heading.id}`)
+        // CSS.escape: ids like "1-tom-tat" start with a digit (invalid raw selector)
+        root.querySelector<HTMLElement>(`#${CSS.escape(heading.id)}`)
       )
       .filter((element): element is HTMLElement => element !== null)
 
@@ -422,7 +424,7 @@ export function ReportViewerDialog({
 
   const handleNavigate = (id: string) => {
     const root = contentRef.current
-    const target = root?.querySelector<HTMLElement>(`#${id}`)
+    const target = root?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)
 
     if (!root || !target) return
 
@@ -524,7 +526,7 @@ export function ReportViewerDialog({
     const text = instruction.trim()
     if (!text || !onRevise || revising) return
 
-    const ok = await onRevise(text)
+    const ok = await onRevise(text, useSources)
     if (ok !== false) setInstruction('')
   }
 
@@ -996,6 +998,16 @@ export function ReportViewerDialog({
             onSubmit={submitRevision}
             className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white px-3 py-2.5 sm:px-4"
           >
+            <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-slate-500">
+              <input
+                type="checkbox"
+                checked={useSources}
+                onChange={(event) => setUseSources(event.target.checked)}
+                disabled={revising}
+                className="h-3.5 w-3.5 accent-teal-600"
+              />
+              Dùng nguồn
+            </label>
             <Input
               value={instruction}
               onChange={(event) => setInstruction(event.target.value)}
@@ -1014,7 +1026,9 @@ export function ReportViewerDialog({
               ) : (
                 <Send className="h-4 w-4" />
               )}
-              <span className="hidden text-[12px] sm:inline">Gửi</span>
+              <span className="hidden text-[12px] sm:inline">
+                {revising ? 'Đang sửa...' : 'Gửi'}
+              </span>
             </Button>
           </form>
         )}

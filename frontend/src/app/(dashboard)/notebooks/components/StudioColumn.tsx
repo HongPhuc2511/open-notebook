@@ -250,12 +250,19 @@ export function StudioColumn({
   // Ask the AI to revise the opened report. The backend also refreshes the
   // mirrored source, so chat sees the new content.
   const [revisingReport, setRevisingReport] = useState(false)
-  const handleReviseReport = async (instruction: string): Promise<boolean> => {
+  const handleReviseReport = async (
+    instruction: string,
+    useSources: boolean
+  ): Promise<boolean> => {
     if (!selectedReport) return false
 
     setRevisingReport(true)
     try {
-      const updated = await reportsApi.revise(selectedReport.id, instruction)
+      const updated = await reportsApi.revise(
+        selectedReport.id,
+        instruction,
+        useSources
+      )
       setSelectedReport(updated)
       setReports((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item))
@@ -266,7 +273,10 @@ export function StudioColumn({
       const detail = (
         error as { response?: { data?: { detail?: string } } }
       )?.response?.data?.detail
-      toast.error(detail || tr('Không sửa được báo cáo', 'Failed to revise report'))
+      const message = (error as { message?: string })?.message
+      toast.error(
+        detail || message || tr('Không sửa được báo cáo', 'Failed to revise report')
+      )
       return false
     } finally {
       setRevisingReport(false)

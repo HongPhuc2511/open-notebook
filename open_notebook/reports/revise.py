@@ -4,7 +4,7 @@ import re
 DEFAULT_TITLE = "New report"
 
 # Character budget for grounding sources when revising a report
-REPORT_REVISE_MAX_CHARS = 120_000
+REPORT_REVISE_MAX_CHARS = 40_000
 
 # The chat appends a <citations> JSON block; it must survive a revision as-is
 CITATIONS_RE = re.compile(

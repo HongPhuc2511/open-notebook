@@ -1,4 +1,6 @@
 ﻿"""CRUD API for first-class Notebook Reports."""
+from time import perf_counter
+
 from fastapi import APIRouter, HTTPException, Response, status
 from loguru import logger
 
@@ -175,7 +177,13 @@ async def revise_report(report_id: str, request: ReportReviseRequest):
         # Optional grounding: explicit sources, else those the report was built
         # from (never the report's own mirrored source, it duplicates the body)
         own_source_id = config.get("source_id")
-        source_ids = request.source_ids or config.get("source_ids") or []
+        # Sources make the prompt huge and slow: only use them when asked
+        use_sources = request.use_sources or bool(request.source_ids)
+        source_ids = (
+            (request.source_ids or config.get("source_ids") or [])
+            if use_sources
+            else []
+        )
         sources = []
         for sid in source_ids:
             if not isinstance(sid, str) or sid == own_source_id:
@@ -197,12 +205,18 @@ async def revise_report(report_id: str, request: ReportReviseRequest):
                 )
             )
 
+        llm_started = perf_counter()
         result = await prompt_graph.ainvoke(  # type: ignore[call-overload]
             {
                 "input_text": "\n\n".join(parts),
                 "prompt": REPORT_REVISE_PROMPT + "\n" + STUDIO_SAFETY_RULE,
             },
             config={"configurable": {"model_id": request.model_id}},
+        )
+        logger.info(
+            f"Report revise: {len(sources)} sources, "
+            f"prompt ~{sum(len(p) for p in parts)} chars, "
+            f"model time {perf_counter() - llm_started:.1f}s"
         )
         revised = clean_report_output(result.get("output", ""))
         if not revised:
@@ -227,11 +241,16 @@ async def revise_report(report_id: str, request: ReportReviseRequest):
         raise HTTPException(status_code=404, detail="Report not found")
     except InvalidInputError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except OpenNotebookError:
-        raise
-    except Exception:
+    except OpenNotebookError as exc:
+        # Surface model/provider errors (context too long, rate limit...) to the UI
+        logger.error(f"Report revise failed: {exc}")
+        raise HTTPException(status_code=502, detail=str(exc)[:300])
+    except Exception as exc:
         logger.exception("Unable to revise report")
-        raise HTTPException(status_code=500, detail="Unable to revise report")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unable to revise report: {type(exc).__name__}: {str(exc)[:200]}",
+        )
 
 
 @router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
