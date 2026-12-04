@@ -1,0 +1,2523 @@
+#### A. Cho nao dat ten 'New report' va luu report ####
+frontend/src/app/(dashboard)/notebooks/[id]/page.tsx:193:          title: result.request.title,
+frontend/src/components/notebooks/ReportCreationDialog.tsx:32:  title: string
+frontend/src/components/notebooks/ReportCreationDialog.tsx:50:    title: 'Research report',
+frontend/src/components/notebooks/ReportCreationDialog.tsx:56:    title: 'In-depth analysis',
+frontend/src/components/notebooks/ReportCreationDialog.tsx:62:    title: 'Study guide',
+frontend/src/components/notebooks/ReportCreationDialog.tsx:68:    title: 'Custom report',
+frontend/src/components/notebooks/ReportCreationDialog.tsx:109:      title: title.trim() || 'New report',
+
+################ frontend/src/app/(dashboard)/notebooks/[id]/page.tsx [140-260] ################
+140	    hasNextPage,
+141	    isFetchingNextPage,
+142	    fetchNextPage,
+143	  } = useNotebookSources(notebookId)
+144	
+145	  const { data: notes, isLoading: notesLoading } = useNotes(notebookId)
+146	
+147	  // Get collapse states for dynamic layout
+148	  const { sourcesCollapsed, notesCollapsed } = useNotebookColumnsStore()
+149	
+150	  // Detect desktop to avoid double-mounting ChatColumn
+151	  const isDesktop = useIsDesktop()
+152	
+153	  // Mobile tab state
+154	  const [mobileActiveTab, setMobileActiveTab] = useState<
+155	    'sources' | 'notes' | 'chat'
+156	  >('chat')
+157	
+158	  const queryClient = useQueryClient()
+159	
+160	  // Reports generation request
+161	  const [reportRequest, setReportRequest] = useState<{
+162	    id: string
+163	    request: ReportGenerationRequest
+164	  } | null>(null)
+165	
+166	  // Start Report generation in Chat
+167	  const handleGenerateReport = useCallback(
+168	    (request: ReportGenerationRequest) => {
+169	      setReportRequest({
+170	        id: `${Date.now()}`,
+171	        request,
+172	      })
+173	
+174	      if (!isDesktop) {
+175	        setMobileActiveTab('chat')
+176	      }
+177	    },
+178	    [isDesktop]
+179	  )
+180	
+181	  // Persist the exact content generated in Chat as a Report artifact.
+182	  // This does not trigger another AI generation.
+183	  const handleReportGenerated = useCallback(
+184	    async (result: {
+185	      reportId: string
+186	      request: ReportGenerationRequest
+187	      content: string
+188	      sessionId: string
+189	    }) => {
+190	      try {
+191	        const savedReport = await reportsApi.create({
+192	          notebook_id: notebookId,
+193	          title: result.request.title,
+194	          description: 'AI-generated report',
+195	          config: {
+196	            content: result.content,
+197	            format: result.request.format,
+198	            template: result.request.template,
+199	            instructions: result.request.instructions,
+200	            source_ids: result.request.sourceIds,
+201	            session_id: result.sessionId,
+202	            chat_report_id: result.reportId,
+203	          },
+204	        })
+205	
+206	        toast.success('Report đã được lưu thành công!')
+207	        window.dispatchEvent(new Event('notebook-reports-updated'))
+208	        // The backend mirrors the report as a source: refresh source lists
+209	        queryClient.invalidateQueries({
+210	          predicate: (q) =>
+211	            JSON.stringify(q.queryKey).toLowerCase().includes('source'),
+212	        })
+213	        console.info('Saved Report:', savedReport.id)
+214	      } catch (error) {
+215	        console.error('Failed to save Report:', error)
+216	        toast.error('Không thể lưu Report. Vui lòng thử lại.')
+217	      }
+218	    },
+219	    [notebookId, queryClient]
+220	  )
+221	
+222	  // Desktop column widths
+223	  const columnsRef = useRef<HTMLDivElement>(null)
+224	  const [widths, setWidths] = useState(DEFAULT_WIDTHS)
+225	  const [widthsLoaded, setWidthsLoaded] = useState(false)
+226	  const [isDragging, setIsDragging] = useState(false)
+227	
+228	  useEffect(() => {
+229	    try {
+230	      const raw = localStorage.getItem(WIDTHS_STORAGE_KEY)
+231	
+232	      if (raw) {
+233	        const saved = JSON.parse(raw)
+234	
+235	        if (
+236	          typeof saved?.sources === 'number' &&
+237	          typeof saved?.notes === 'number'
+238	        ) {
+239	          setWidths({
+240	            sources: clamp(
+241	              saved.sources,
+242	              MIN_SIDE_PCT,
+243	              MAX_SIDE_PCT
+244	            ),
+245	            notes: clamp(
+246	              saved.notes,
+247	              MIN_SIDE_PCT,
+248	              MAX_SIDE_PCT
+249	            ),
+250	          })
+251	        }
+252	      }
+253	    } catch {
+254	      // Storage can be unavailable; fall back to defaults.
+255	    }
+256	
+257	    setWidthsLoaded(true)
+258	  }, [])
+259	
+260	  useEffect(() => {
+
+################ frontend/src/app/(dashboard)/notebooks/components/ChatColumn.tsx [1-140] ################
+1	
+2	'use client'
+3	
+4	import { useEffect, useMemo, useRef } from 'react'
+5	import { useNotebookChat } from '@/lib/hooks/use-notebook-chat'
+6	import { useNotes } from '@/lib/hooks/use-notes'
+7	import { ChatPanel } from '@/components/sources/ChatPanel'
+8	import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+9	import { Card, CardContent } from '@/components/ui/card'
+10	import { AlertCircle } from 'lucide-react'
+11	import { ContextSelections } from '../[id]/page'
+12	import { useTranslation } from '@/lib/hooks/use-translation'
+13	import type { SourceListResponse } from '@/lib/types/api'
+14	import type { ReportGenerationRequest } from '@/components/notebooks/ReportCreationDialog'
+15	
+16	interface ChatColumnProps {
+17	  notebookId: string
+18	  contextSelections: ContextSelections
+19	  sources: SourceListResponse[]
+20	  sourcesLoading: boolean
+21	  reportRequest?: {
+22	    id: string
+23	    request: ReportGenerationRequest
+24	  } | null
+25	  onReportGenerated?: (result: {
+26	    reportId: string
+27	    request: ReportGenerationRequest
+28	    content: string
+29	    sessionId: string
+30	  }) => void
+31	}
+32	
+33	export function ChatColumn({
+34	  notebookId,
+35	  contextSelections,
+36	  sources,
+37	  sourcesLoading,
+38	  reportRequest,
+39	  onReportGenerated,
+40	}: ChatColumnProps) {
+41	  const { t } = useTranslation()
+42	
+43	  // Fetch notes for this notebook
+44	  const { data: notes = [], isLoading: notesLoading } = useNotes(notebookId)
+45	
+46	  // Initialize notebook chat hook
+47	  const chat = useNotebookChat({
+48	    notebookId,
+49	    sources,
+50	    notes,
+51	    contextSelections,
+52	  })
+53	
+54	  // Prevent the same report request from being sent more than once
+55	  const lastReportRequestId = useRef<string | null>(null)
+56	
+57	  // Generate report through the existing Notebook Chat
+58	  useEffect(() => {
+59	    if (!reportRequest || sourcesLoading || notesLoading) return
+60	
+61	    if (lastReportRequestId.current === reportRequest.id) return
+62	
+63	    lastReportRequestId.current = reportRequest.id
+64	
+65	    const generateReport = async () => {
+66	      const selectedSourceIds = reportRequest.request.sourceIds
+67	
+68	      const selectedSources = selectedSourceIds
+69	        .map((id) => sources.find((source) => source.id === id))
+70	        .filter((source): source is SourceListResponse => Boolean(source))
+71	        .map((source) => source.title || source.id)
+72	
+73	      const templateDescriptions: Record<string, string> = {
+74	        research: 'Báo cáo nghiên cứu gồm tóm tắt, phát hiện và phân tích.',
+75	        analytical: 'Báo cáo phân tích chuyên sâu về xu hướng và khuyến nghị.',
+76	        learning: 'Tài liệu học tập gồm kiến thức và nội dung trọng tâm.',
+77	        custom: 'Báo cáo theo yêu cầu tùy chỉnh.',
+78	      }
+79	
+80	      // Compact two-line Vietnamese report prompt
+81	      const prompt = [
+82	        `Hãy tạo báo cáo "${reportRequest.request.title}" bằng tiếng Việt, định dạng ${reportRequest.request.format}, theo mẫu: ${templateDescriptions[reportRequest.request.template] ?? templateDescriptions.custom} Dựa trên các nguồn: ${selectedSources.join(', ') || 'Chưa chọn nguồn'}.`,
+83	        `Yêu cầu: ${reportRequest.request.instructions || 'Trình bày chuyên nghiệp, có cấu trúc rõ ràng.'} Chỉ sử dụng thông tin từ tài liệu, phân tích, kết luận và trích dẫn nguồn; không tự tạo dữ liệu.`,
+84	      ].join('\n')
+85	
+86	      try {
+87	        // One AI generation, using only the selected sources
+88	        const result = await chat.sendMessage(
+89	          prompt,
+90	          undefined,
+91	          selectedSourceIds
+92	        )
+93	
+94	        const content = result?.aiMessage?.content
+95	
+96	        if (!content) {
+97	          console.error('Report generation returned no AI content.')
+98	          return
+99	        }
+100	
+101	        // Pass the generated content upward for persistence.
+102	        // No second AI generation is performed.
+103	        onReportGenerated?.({
+104	          reportId: reportRequest.id,
+105	          request: reportRequest.request,
+106	          content,
+107	          sessionId: result.sessionId,
+108	        })
+109	      } catch (error) {
+110	        console.error('Report generation failed:', error)
+111	      }
+112	    }
+113	
+114	    void generateReport()
+115	  }, [
+116	    reportRequest,
+117	    sources,
+118	    sourcesLoading,
+119	    notesLoading,
+120	    chat.sendMessage,
+121	    onReportGenerated,
+122	  ])
+123	
+124	  // Calculate context stats for indicator
+125	  const contextStats = useMemo(() => {
+126	    let sourcesInsights = 0
+127	    let sourcesFull = 0
+128	    let notesCount = 0
+129	
+130	    sources.forEach((source) => {
+131	      const mode = contextSelections.sources[source.id]
+132	
+133	      if (mode === 'insights') {
+134	        sourcesInsights++
+135	      } else if (mode === 'full') {
+136	        sourcesFull++
+137	      }
+138	    })
+139	
+140	    notes.forEach((note) => {
+
+################ frontend/src/components/notebooks/ReportCreationDialog.tsx ################
+1	
+2	'use client'
+3	
+4	import { useEffect, useState } from 'react'
+5	import {
+6	  BookOpen,
+7	  FileText,
+8	  GraduationCap,
+9	  ChartNoAxesCombined,
+10	  Sparkles,
+11	  Check,
+12	} from 'lucide-react'
+13	
+14	import {
+15	  Dialog,
+16	  DialogContent,
+17	  DialogDescription,
+18	  DialogFooter,
+19	  DialogHeader,
+20	  DialogTitle,
+21	} from '@/components/ui/dialog'
+22	
+23	import { Button } from '@/components/ui/button'
+24	import { Input } from '@/components/ui/input'
+25	import { Textarea } from '@/components/ui/textarea'
+26	import { Checkbox } from '@/components/ui/checkbox'
+27	import type { SourceListResponse } from '@/lib/types/api'
+28	
+29	export type ReportFormat = 'interactive' | 'document'
+30	
+31	export interface ReportGenerationRequest {
+32	  title: string
+33	  format: ReportFormat
+34	  template: string
+35	  instructions: string
+36	  sourceIds: string[]
+37	}
+38	
+39	interface ReportCreationDialogProps {
+40	  open: boolean
+41	  onOpenChange: (open: boolean) => void
+42	  sources: SourceListResponse[]
+43	  defaultSelectedIds: string[]
+44	  onSubmit: (request: ReportGenerationRequest) => void
+45	}
+46	
+47	const templates = [
+48	  {
+49	    id: 'research',
+50	    title: 'Research report',
+51	    description: 'Structured research with findings and evidence.',
+52	    icon: BookOpen,
+53	  },
+54	  {
+55	    id: 'analytical',
+56	    title: 'In-depth analysis',
+57	    description: 'Analyze themes, trends and implications.',
+58	    icon: ChartNoAxesCombined,
+59	  },
+60	  {
+61	    id: 'learning',
+62	    title: 'Study guide',
+63	    description: 'Organize concepts into a learning document.',
+64	    icon: GraduationCap,
+65	  },
+66	  {
+67	    id: 'custom',
+68	    title: 'Custom report',
+69	    description: 'Create a report based on your instructions.',
+70	    icon: FileText,
+71	  },
+72	]
+73	
+74	const getSourceTitle = (source: SourceListResponse) =>
+75	  (source as SourceListResponse & { title?: string | null }).title ||
+76	  source.id
+77	
+78	export function ReportCreationDialog({
+79	  open,
+80	  onOpenChange,
+81	  sources,
+82	  defaultSelectedIds,
+83	  onSubmit,
+84	}: ReportCreationDialogProps) {
+85	  const [format, setFormat] = useState<ReportFormat>('interactive')
+86	  const [template, setTemplate] = useState('research')
+87	  const [title, setTitle] = useState('')
+88	  const [instructions, setInstructions] = useState('')
+89	  const [selectedIds, setSelectedIds] = useState<string[]>(defaultSelectedIds)
+90	
+91	  useEffect(() => {
+92	    if (open) {
+93	      setSelectedIds(defaultSelectedIds)
+94	    }
+95	  }, [open, defaultSelectedIds])
+96	
+97	  const toggleSource = (id: string) => {
+98	    setSelectedIds((current) =>
+99	      current.includes(id)
+100	        ? current.filter((item) => item !== id)
+101	        : [...current, id]
+102	    )
+103	  }
+104	
+105	  const handleSubmit = () => {
+106	    if (selectedIds.length === 0) return
+107	
+108	    onSubmit({
+109	      title: title.trim() || 'New report',
+110	      format,
+111	      template,
+112	      instructions: instructions.trim(),
+113	      sourceIds: selectedIds,
+114	    })
+115	
+116	    onOpenChange(false)
+117	  }
+118	
+119	  return (
+120	    <Dialog open={open} onOpenChange={onOpenChange}>
+121	      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+122	        <DialogHeader>
+123	          <div className="flex items-center gap-3">
+124	            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10">
+125	              <Sparkles className="h-5 w-5 text-primary" />
+126	            </div>
+127	
+128	            <div>
+129	              <DialogTitle>Tạo báo cáo</DialogTitle>
+130	              <DialogDescription>
+131	                Tạo báo cáo từ các nguồn dữ liệu trong Notebook.
+132	              </DialogDescription>
+133	            </div>
+134	          </div>
+135	        </DialogHeader>
+136	
+137	        <div className="space-y-6">
+138	          <section className="space-y-2">
+139	            <label className="text-sm font-medium">
+140	              Tên báo cáo
+141	            </label>
+142	
+143	            <Input
+144	              value={title}
+145	              onChange={(event) => setTitle(event.target.value)}
+146	              placeholder="Nhập tên báo cáo..."
+147	            />
+148	          </section>
+149	
+150	          <section className="space-y-3">
+151	            <h3 className="text-sm font-medium">
+152	              Định dạng báo cáo
+153	            </h3>
+154	
+155	            <div className="grid grid-cols-2 gap-3">
+156	              <button
+157	                type="button"
+158	                onClick={() => setFormat('interactive')}
+159	                className={`rounded-xl border p-4 text-left transition-colors ${
+160	                  format === 'interactive'
+161	                    ? 'border-primary bg-primary/5 ring-1 ring-primary'
+162	                    : 'hover:bg-muted'
+163	                }`}
+164	              >
+165	                <div className="mb-3 flex items-center justify-between">
+166	                  <BookOpen className="h-5 w-5 text-primary" />
+167	                  {format === 'interactive' && (
+168	                    <Check className="h-4 w-4 text-primary" />
+169	                  )}
+170	                </div>
+171	
+172	                <p className="text-sm font-medium">
+173	                  Interactive report
+174	                </p>
+175	                <p className="mt-1 text-xs text-muted-foreground">
+176	                  Báo cáo có cấu trúc, dễ đọc và tương tác.
+177	                </p>
+178	              </button>
+179	
+180	              <button
+181	                type="button"
+182	                onClick={() => setFormat('document')}
+183	                className={`rounded-xl border p-4 text-left transition-colors ${
+184	                  format === 'document'
+185	                    ? 'border-primary bg-primary/5 ring-1 ring-primary'
+186	                    : 'hover:bg-muted'
+187	                }`}
+188	              >
+189	                <div className="mb-3 flex items-center justify-between">
+190	                  <FileText className="h-5 w-5 text-primary" />
+191	                  {format === 'document' && (
+192	                    <Check className="h-4 w-4 text-primary" />
+193	                  )}
+194	                </div>
+195	
+196	                <p className="text-sm font-medium">Document</p>
+197	                <p className="mt-1 text-xs text-muted-foreground">
+198	                  Tài liệu văn bản có chương mục.
+199	                </p>
+200	              </button>
+201	            </div>
+202	          </section>
+203	
+204	          <section className="space-y-3">
+205	            <h3 className="text-sm font-medium">
+206	              Mẫu báo cáo
+207	            </h3>
+208	
+209	            <div className="grid grid-cols-2 gap-2">
+210	              {templates.map((item) => {
+211	                const Icon = item.icon
+212	                const active = template === item.id
+213	
+214	                return (
+215	                  <button
+216	                    key={item.id}
+217	                    type="button"
+218	                    onClick={() => setTemplate(item.id)}
+219	                    className={`flex gap-3 rounded-xl border p-3 text-left transition-colors ${
+220	                      active
+221	                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+222	                        : 'hover:bg-muted'
+223	                    }`}
+224	                  >
+225	                    <Icon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+226	
+227	                    <span>
+228	                      <span className="block text-sm font-medium">
+229	                        {item.title}
+230	                      </span>
+231	                      <span className="mt-1 block text-xs text-muted-foreground">
+232	                        {item.description}
+233	                      </span>
+234	                    </span>
+235	                  </button>
+236	                )
+237	              })}
+238	            </div>
+239	          </section>
+240	
+241	          <section className="space-y-3">
+242	            <div className="flex items-center justify-between">
+243	              <h3 className="text-sm font-medium">
+244	                Nguồn dữ liệu
+245	              </h3>
+246	
+247	              <span className="text-xs text-muted-foreground">
+248	                {selectedIds.length}/{sources.length} đã chọn
+249	              </span>
+250	            </div>
+251	
+252	            <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border p-2">
+253	              {sources.length === 0 ? (
+254	                <p className="p-3 text-sm text-muted-foreground">
+255	                  Notebook chưa có nguồn dữ liệu.
+256	                </p>
+257	              ) : (
+258	                sources.map((source) => (
+259	                  <label
+260	                    key={source.id}
+261	                    className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-muted"
+262	                  >
+263	                    <Checkbox
+264	                      checked={selectedIds.includes(source.id)}
+265	                      onCheckedChange={() => toggleSource(source.id)}
+266	                    />
+267	
+268	                    <span className="truncate text-sm">
+269	                      {getSourceTitle(source)}
+270	                    </span>
+271	                  </label>
+272	                ))
+273	              )}
+274	            </div>
+275	          </section>
+276	
+277	          <section className="space-y-2">
+278	            <label className="text-sm font-medium">
+279	              Yêu cầu bổ sung
+280	            </label>
+281	
+282	            <Textarea
+283	              value={instructions}
+284	              onChange={(event) => setInstructions(event.target.value)}
+285	              rows={4}
+286	              placeholder="Ví dụ: tập trung vào xu hướng chính, phân tích số liệu, đưa ra nhận định và đề xuất..."
+287	            />
+288	          </section>
+289	        </div>
+290	
+291	        <DialogFooter>
+292	          <Button
+293	            variant="outline"
+294	            onClick={() => onOpenChange(false)}
+295	          >
+296	            Hủy
+297	          </Button>
+298	
+299	          <Button
+300	            onClick={handleSubmit}
+301	            disabled={selectedIds.length === 0}
+302	          >
+303	            <Sparkles className="mr-2 h-4 w-4" />
+304	            Tạo báo cáo
+305	          </Button>
+306	        </DialogFooter>
+307	      </DialogContent>
+308	    </Dialog>
+309	  )
+310	}
+
+#### B. Tai ve / export: tim code va thu vien ####
+frontend/src/components/notebooks/MindMapDialog.tsx
+frontend/src/components/notebooks/ReportViewerDialog.tsx
+frontend/src/components/podcasts/EpisodeCard.tsx
+frontend/src/components/sources/SourceDetailContent.tsx
+frontend/src/components/sources/steps/SourceTypeStep.tsx
+frontend/src/lib/api/sources.ts
+53:    "react-markdown": "^10.1.0",
+55:    "rehype-katex": "^7.0.1",
+56:    "rehype-sanitize": "^6.0.0",
+57:    "remark-gfm": "^4.0.1",
+--- python deps lien quan export ---
+
+#### C. Viewer: noi hien thi + nut tai ve ####
+
+################ frontend/src/components/notebooks/ReportViewerDialog.tsx ################
+1	'use client'
+2	
+3	import { useEffect, useMemo, useRef, useState } from 'react'
+4	import { useRouter } from 'next/navigation'
+5	import type { Components } from 'react-markdown'
+6	import ReactMarkdown from 'react-markdown'
+7	import remarkGfm from 'remark-gfm'
+8	import {
+9	  X,
+10	  FileText,
+11	  ThumbsUp,
+12	  ThumbsDown,
+13	  List,
+14	  ExternalLink,
+15	  BookOpen,
+16	  Copy,
+17	  Download,
+18	  Share2,
+19	  Check,
+20	  FileDown,
+21	  ChevronDown,
+22	} from 'lucide-react'
+23	
+24	import {
+25	  Dialog,
+26	  DialogContent,
+27	  DialogTitle,
+28	} from '@/components/ui/dialog'
+29	
+30	import { Button } from '@/components/ui/button'
+31	import { useNavigation } from '@/lib/hooks/use-navigation'
+32	import type { SourceListResponse } from '@/lib/types/api'
+33	
+34	interface ReportViewerDialogProps {
+35	  open: boolean
+36	  onOpenChange: (open: boolean) => void
+37	  title?: string | null
+38	  content: string
+39	  notebookId: string
+40	  reportId: string
+41	  sources: SourceListResponse[]
+42	}
+43	
+44	interface HeadingItem {
+45	  id: string
+46	  text: string
+47	  level: number
+48	}
+49	
+50	interface CitationItem {
+51	  n?: number
+52	  ref?: string
+53	  quote?: string
+54	  url?: string
+55	  sourceId?: string
+56	  sourceTitle?: string
+57	}
+58	
+59	function slugify(value: string, index: number) {
+60	  const slug = value
+61	    .toLowerCase()
+62	    .normalize('NFD')
+63	    .replace(/[\u0300-\u036f]/g, '')
+64	    .replace(/[^a-z0-9]+/g, '-')
+65	    .replace(/^-|-$/g, '')
+66	
+67	  return `${slug || 'section'}-${index}`
+68	}
+69	
+70	function cleanHeading(value: string) {
+71	  return value
+72	    .replace(/[*_`~]/g, '')
+73	    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+74	    .trim()
+75	}
+76	
+77	function normalizeReportContent(value: string) {
+78	  return value
+79	    .replace(
+80	      /\${1,2}(\s*[+-]?\d[\d.,/:–-]*\s*)\${1,2}/g,
+81	      '$1'
+82	    )
+83	    .replace(/\r\n/g, '\n')
+84	    .replace(/\u0000/g, '')
+85	    .trim()
+86	}
+87	
+88	function extractCitations(rawContent: string): {
+89	  content: string
+90	  citations: CitationItem[]
+91	} {
+92	  const citations: CitationItem[] = []
+93	
+94	  const cleanedContent = rawContent.replace(
+95	    /<citations\b[^>]*>([\s\S]*?)(?:<\/citations\s*>|$)/gi,
+96	    (_match, citationContent: string) => {
+97	      const jsonText = citationContent.trim()
+98	
+99	      try {
+100	        const parsed = JSON.parse(jsonText)
+101	        const items = Array.isArray(parsed) ? parsed : [parsed]
+102	
+103	        items.forEach((item, index) => {
+104	          if (!item || typeof item !== 'object') return
+105	
+106	          const quote = String(item.quote ?? '')
+107	          const urlMatch = quote.match(/https?:\/\/[^\s"'<>]+/i)
+108	
+109	          citations.push({
+110	            n: Number(item.n) || index + 1,
+111	            ref: String(item.ref ?? ''),
+112	            quote,
+113	            url: String(item.url ?? urlMatch?.[0] ?? ''),
+114	          })
+115	        })
+116	      } catch {
+117	        const urls = jsonText.match(/https?:\/\/[^\s"'<>]+/gi) ?? []
+118	
+119	        urls.forEach((url, index) => {
+120	          citations.push({
+121	            n: index + 1,
+122	            quote: 'Nguồn tham khảo',
+123	            url: url.replace(/[),.;]+$/, ''),
+124	          })
+125	        })
+126	      }
+127	
+128	      return '\n\n'
+129	    }
+130	  )
+131	
+132	  return {
+133	    content: normalizeReportContent(cleanedContent),
+134	    citations,
+135	  }
+136	}
+137	
+138	function getCitationLabel(citation: CitationItem) {
+139	  if (citation.sourceTitle) return citation.sourceTitle
+140	
+141	  if (citation.url) {
+142	    try {
+143	      return new URL(citation.url).hostname.replace(/^www\./, '')
+144	    } catch {
+145	      return citation.url
+146	    }
+147	  }
+148	
+149	  return citation.quote || `Nguồn ${citation.n ?? ''}`
+150	}
+151	
+152	function escapeHtml(value: string) {
+153	  return value
+154	    .replace(/&/g, '&amp;')
+155	    .replace(/</g, '&lt;')
+156	    .replace(/>/g, '&gt;')
+157	    .replace(/"/g, '&quot;')
+158	    .replace(/'/g, '&#039;')
+159	}
+160	
+161	function getExportStyles() {
+162	  return `
+163	    body {
+164	      font-family: Arial, "Times New Roman", sans-serif;
+165	      color: #1e293b;
+166	      font-size: 11pt;
+167	      line-height: 1.65;
+168	      margin: 28px 36px;
+169	    }
+170	    h1 { font-size: 22pt; margin: 22px 0 12px; }
+171	    h2 { font-size: 17pt; margin: 22px 0 10px; }
+172	    h3 { font-size: 14pt; margin: 18px 0 8px; }
+173	    p { margin: 0 0 10px; }
+174	    ul, ol { padding-left: 25px; margin: 8px 0 14px; }
+175	    li { margin-bottom: 5px; }
+176	    table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+177	    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; }
+178	    th { background: #f1f5f9; }
+179	    blockquote { border-left: 3px solid #0d9488; padding-left: 14px; color: #475569; }
+180	    a { color: #0f766e; }
+181	    hr { border: 0; border-top: 1px solid #cbd5e1; margin: 20px 0; }
+182	    @page { size: A4; margin: 18mm 17mm; }
+183	    @media print {
+184	      body { margin: 0; }
+185	      h1, h2, h3 { page-break-after: avoid; }
+186	      table, blockquote, img { page-break-inside: avoid; }
+187	    }
+188	  `
+189	}
+190	
+191	export function ReportViewerDialog({
+192	  open,
+193	  onOpenChange,
+194	  title,
+195	  content,
+196	  notebookId,
+197	  reportId,
+198	  sources,
+199	}: ReportViewerDialogProps) {
+200	  const router = useRouter()
+201	  const navigation = useNavigation()
+202	  const contentRef = useRef<HTMLDivElement>(null)
+203	  const articleRef = useRef<HTMLElement>(null)
+204	  const referencesRef = useRef<HTMLElement>(null)
+205	
+206	  const [activeHeading, setActiveHeading] = useState<string | null>(null)
+207	  const [copied, setCopied] = useState(false)
+208	  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false)
+209	
+210	  const reportTitle = title || 'Untitled report'
+211	
+212	  const parsedReport = useMemo(
+213	    () => extractCitations(content || ''),
+214	    [content]
+215	  )
+216	
+217	  const citations = useMemo(() => {
+218	    const normalizeId = (value: string) =>
+219	      value.includes(':') ? value.slice(value.indexOf(':') + 1) : value
+220	
+221	    return parsedReport.citations.map((citation) => {
+222	      const ref = citation.ref || ''
+223	      const separator = ref.indexOf(':')
+224	      const type = separator >= 0 ? ref.slice(0, separator) : ''
+225	      const rawId = separator >= 0 ? ref.slice(separator + 1) : ref
+226	
+227	      if (type !== 'source' || !rawId) return citation
+228	
+229	      const source = sources.find(
+230	        (item) => normalizeId(item.id) === normalizeId(rawId)
+231	      )
+232	
+233	      return {
+234	        ...citation,
+235	        sourceId: source?.id,
+236	        sourceTitle: source?.title || undefined,
+237	      }
+238	    })
+239	  }, [parsedReport.citations, sources])
+240	
+241	  const reportContent = useMemo(
+242	    () =>
+243	      parsedReport.content.replace(/\[(\d+)\]/g, (match, number: string) => {
+244	        const citation = citations.find((item) => item.n === Number(number))
+245	        return citation ? `[${number}](citation:${number})` : match
+246	      }),
+247	    [parsedReport.content, citations]
+248	  )
+249	
+250	  const headings = useMemo<HeadingItem[]>(() => {
+251	    const result: HeadingItem[] = []
+252	
+253	    reportContent.split('\n').forEach((line) => {
+254	      const match = line.match(/^(#{1,3})\s+(.+)$/)
+255	
+256	      if (!match) return
+257	
+258	      result.push({
+259	        id: slugify(cleanHeading(match[2]), result.length),
+260	        text: cleanHeading(match[2]),
+261	        level: match[1].length,
+262	      })
+263	    })
+264	
+265	    return result
+266	  }, [reportContent])
+267	
+268	  useEffect(() => {
+269	    if (!open) return
+270	
+271	    setActiveHeading(headings[0]?.id ?? null)
+272	    setCopied(false)
+273	    setDownloadMenuOpen(false)
+274	
+275	    requestAnimationFrame(() => {
+276	      if (contentRef.current) {
+277	        contentRef.current.scrollTop = 0
+278	      }
+279	    })
+280	  }, [open, headings])
+281	
+282	  // Theo dõi chương đang hiển thị.
+283	  useEffect(() => {
+284	    if (!open || headings.length === 0) return
+285	
+286	    const root = contentRef.current
+287	    if (!root) return
+288	
+289	    const elements = headings
+290	      .map((heading) =>
+291	        root.querySelector<HTMLElement>(`#${heading.id}`)
+292	      )
+293	      .filter((element): element is HTMLElement => element !== null)
+294	
+295	    if (!elements.length) return
+296	
+297	    const observer = new IntersectionObserver(
+298	      (entries) => {
+299	        const visible = entries
+300	          .filter((entry) => entry.isIntersecting)
+301	          .sort(
+302	            (a, b) =>
+303	              a.boundingClientRect.top - b.boundingClientRect.top
+304	          )
+305	
+306	        if (visible.length > 0) {
+307	          setActiveHeading(visible[0].target.id)
+308	        }
+309	      },
+310	      {
+311	        root,
+312	        rootMargin: '-10% 0px -75% 0px',
+313	        threshold: 0,
+314	      }
+315	    )
+316	
+317	    elements.forEach((element) => observer.observe(element))
+318	
+319	    return () => observer.disconnect()
+320	  }, [open, headings])
+321	
+322	  const handleNavigate = (id: string) => {
+323	    const root = contentRef.current
+324	    const target = root?.querySelector<HTMLElement>(`#${id}`)
+325	
+326	    if (!root || !target) return
+327	
+328	    const rootRect = root.getBoundingClientRect()
+329	    const targetRect = target.getBoundingClientRect()
+330	
+331	    root.scrollTo({
+332	      top: root.scrollTop + targetRect.top - rootRect.top - 16,
+333	      behavior: 'smooth',
+334	    })
+335	
+336	    setActiveHeading(id)
+337	  }
+338	
+339	  const handleCopy = async () => {
+340	    try {
+341	      await navigator.clipboard.writeText(reportContent)
+342	      setCopied(true)
+343	    } catch {
+344	      const textarea = document.createElement('textarea')
+345	      textarea.value = reportContent
+346	      textarea.style.position = 'fixed'
+347	      textarea.style.opacity = '0'
+348	      document.body.appendChild(textarea)
+349	      textarea.select()
+350	      document.execCommand('copy')
+351	      textarea.remove()
+352	      setCopied(true)
+353	    }
+354	
+355	    window.setTimeout(() => setCopied(false), 1800)
+356	  }
+357	
+358	  // Tạo nội dung HTML dùng chung cho PDF và Word.
+359	  const getExportHtml = () => {
+360	    const articleHtml = articleRef.current?.innerHTML ?? ''
+361	
+362	    return `
+363	      <!DOCTYPE html>
+364	      <html>
+365	        <head>
+366	          <meta charset="UTF-8" />
+367	          <title>${escapeHtml(reportTitle)}</title>
+368	          <style>${getExportStyles()}</style>
+369	        </head>
+370	        <body>
+371	          <h1>${escapeHtml(reportTitle)}</h1>
+372	          ${articleHtml}
+373	        </body>
+374	      </html>
+375	    `
+376	  }
+377	
+378	  // PDF: mở hộp thoại in để người dùng chọn Save as PDF.
+379	  const handleExportPdf = () => {
+380	    const printWindow = window.open('', '_blank')
+381	
+382	    if (!printWindow) {
+383	      alert('Trình duyệt đã chặn cửa sổ xuất PDF. Vui lòng cho phép cửa sổ bật lên.')
+384	      return
+385	    }
+386	
+387	    printWindow.document.open()
+388	    printWindow.document.write(getExportHtml())
+389	    printWindow.document.close()
+390	
+391	    printWindow.onload = () => {
+392	      printWindow.focus()
+393	      printWindow.print()
+394	    }
+395	
+396	    setDownloadMenuOpen(false)
+397	  }
+398	
+399	  // Word: xuất tài liệu HTML tương thích Microsoft Word.
+400	  const handleExportDoc = () => {
+401	    const html = getExportHtml()
+402	    const blob = new Blob(['\ufeff', html], {
+403	      type: 'application/msword;charset=utf-8',
+404	    })
+405	
+406	    const url = URL.createObjectURL(blob)
+407	    const link = document.createElement('a')
+408	
+409	    link.href = url
+410	    link.download = `${reportTitle.replace(/[\\/:*?"<>|]/g, '-').trim() || 'report'}.doc`
+411	    document.body.appendChild(link)
+412	    link.click()
+413	    link.remove()
+414	    URL.revokeObjectURL(url)
+415	
+416	    setDownloadMenuOpen(false)
+417	  }
+418	
+419	  const handleShare = async () => {
+420	    const shareData = {
+421	      title: reportTitle,
+422	      text: `Báo cáo: ${reportTitle}`,
+423	      url: window.location.href,
+424	    }
+425	
+426	    try {
+427	      if (navigator.share) {
+428	        await navigator.share(shareData)
+429	      } else {
+430	        await navigator.clipboard.writeText(window.location.href)
+431	        setCopied(true)
+432	        window.setTimeout(() => setCopied(false), 1800)
+433	      }
+434	    } catch {
+435	      // Người dùng đóng hộp thoại chia sẻ.
+436	    }
+437	  }
+438	
+439	  const handleOpenCitation = (number: number) => {
+440	    const citation = citations.find((item) => item.n === number)
+441	
+442	    if (!citation) return
+443	
+444	    if (citation.sourceId) {
+445	      navigation.setReturnTo(
+446	        `/notebooks/${encodeURIComponent(notebookId)}?reportId=${encodeURIComponent(reportId)}`,
+447	        'Quay lại báo cáo'
+448	      )
+449	
+450	      onOpenChange(false)
+451	
+452	      router.push(`/sources/${encodeURIComponent(citation.sourceId)}`)
+453	      return
+454	    }
+455	
+456	    if (citation.url) {
+457	      window.open(citation.url, '_blank', 'noopener,noreferrer')
+458	    }
+459	  }
+460	
+461	  const markdownComponents: Components = {
+462	    h1: ({ children }) => {
+463	      const text = String(children)
+464	      const heading = headings.find((item) => item.text === cleanHeading(text))
+465	
+466	      return (
+467	        <h1
+468	          id={heading?.id}
+469	          className="mb-3 mt-6 text-[19px] font-bold leading-tight text-slate-900 first:mt-0"
+470	        >
+471	          {children}
+472	        </h1>
+473	      )
+474	    },
+475	    h2: ({ children }) => {
+476	      const text = String(children)
+477	      const heading = headings.find((item) => item.text === cleanHeading(text))
+478	
+479	      return (
+480	        <h2
+481	          id={heading?.id}
+482	          className="mb-2 mt-6 border-b border-slate-200 pb-1.5 text-[16px] font-bold leading-snug text-slate-900"
+483	        >
+484	          {children}
+485	        </h2>
+486	      )
+487	    },
+488	    h3: ({ children }) => {
+489	      const text = String(children)
+490	      const heading = headings.find((item) => item.text === cleanHeading(text))
+491	
+492	      return (
+493	        <h3
+494	          id={heading?.id}
+495	          className="mb-2 mt-4 text-[13px] font-bold leading-snug text-slate-800"
+496	        >
+497	          {children}
+498	        </h3>
+499	      )
+500	    },
+501	    p: ({ children }) => (
+502	      <p className="mb-3 text-[12px] leading-[1.8] text-slate-700">
+503	        {children}
+504	      </p>
+505	    ),
+506	    ul: ({ children }) => (
+507	      <ul className="mb-3 ml-5 list-disc space-y-1.5 text-[12px] leading-[1.75] text-slate-700">
+508	        {children}
+509	      </ul>
+510	    ),
+511	    ol: ({ children }) => (
+512	      <ol className="mb-3 ml-5 list-decimal space-y-1.5 text-[12px] leading-[1.75] text-slate-700">
+513	        {children}
+514	      </ol>
+515	    ),
+516	    li: ({ children }) => <li className="pl-1">{children}</li>,
+517	    strong: ({ children }) => (
+518	      <strong className="font-semibold text-slate-900">{children}</strong>
+519	    ),
+520	    blockquote: ({ children }) => (
+521	      <blockquote className="my-3 border-l-[3px] border-teal-500 bg-teal-50/50 py-2 pl-3 pr-3 text-[12px] italic leading-relaxed text-slate-700">
+522	        {children}
+523	      </blockquote>
+524	    ),
+525	    a: ({ href, children, ...props }) => {
+526	      const citationMatch = href?.match(/^citation:(\d+)$/)
+527	
+528	      if (citationMatch) {
+529	        const number = Number(citationMatch[1])
+530	
+531	        return (
+532	          <button
+533	            type="button"
+534	            onClick={() => handleOpenCitation(number)}
+535	            className="mx-0.5 inline-flex cursor-pointer items-center rounded bg-teal-50 px-1.5 py-0.5 align-baseline text-[10px] font-semibold text-teal-800 ring-1 ring-inset ring-teal-200 transition-colors hover:bg-teal-100"
+536	            title={`Mở nguồn tham khảo ${number}`}
+537	          >
+538	            {children}
+539	          </button>
+540	        )
+541	      }
+542	
+543	      return (
+544	        <a
+545	          href={href}
+546	          target="_blank"
+547	          rel="noopener noreferrer"
+548	          className="break-words text-teal-700 underline decoration-teal-300 underline-offset-2 hover:text-teal-900"
+549	          {...props}
+550	        >
+551	          {children}
+552	        </a>
+553	      )
+554	    },
+555	    table: ({ children }) => (
+556	      <div className="my-4 overflow-x-auto rounded-lg border border-slate-200">
+557	        <table className="w-full border-collapse text-left text-[11px]">
+558	          {children}
+559	        </table>
+560	      </div>
+561	    ),
+562	    thead: ({ children }) => (
+563	      <thead className="bg-slate-100 text-slate-800">{children}</thead>
+564	    ),
+565	    th: ({ children }) => (
+566	      <th className="border-b border-slate-200 px-3 py-2 font-semibold">
+567	        {children}
+568	      </th>
+569	    ),
+570	    td: ({ children }) => (
+571	      <td className="border-b border-slate-100 px-3 py-2 align-top text-slate-700">
+572	        {children}
+573	      </td>
+574	    ),
+575	    hr: () => <hr className="my-5 border-slate-200" />,
+576	    code: ({ children }) => (
+577	      <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-rose-700">
+578	        {children}
+579	      </code>
+580	    ),
+581	    pre: ({ children }) => (
+582	      <pre className="my-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-[11px] leading-relaxed text-slate-100">
+583	        {children}
+584	      </pre>
+585	    ),
+586	  }
+587	
+588	  return (
+589	    <Dialog open={open} onOpenChange={onOpenChange}>
+590	      <DialogContent
+591	        className="flex h-[92vh] max-h-[920px] w-[96vw] max-w-[1180px] flex-col gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 shadow-2xl [&>button.absolute]:hidden"
+592	        onOpenAutoFocus={(event) => event.preventDefault()}
+593	      >
+594	        <DialogTitle className="sr-only">{reportTitle}</DialogTitle>
+595	
+596	        {/* Header */}
+597	        <header className="z-20 flex h-[48px] shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 sm:px-4">
+598	          <div className="flex min-w-0 items-center gap-2">
+599	            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50">
+600	              <FileText className="h-3.5 w-3.5 text-teal-700" />
+601	            </div>
+602	
+603	            <div className="min-w-0">
+604	              <p className="truncate text-[12px] font-semibold text-slate-800">
+605	                {reportTitle}
+606	              </p>
+607	              <p className="text-[9px] text-slate-400">
+608	                Report Viewer
+609	              </p>
+610	            </div>
+611	          </div>
+612	
+613	          <div className="flex shrink-0 items-center gap-1">
+614	            <Button
+615	              type="button"
+616	              variant="ghost"
+617	              size="sm"
+618	              onClick={handleCopy}
+619	              title="Sao chép nội dung"
+620	              className="h-7 gap-1 rounded-full px-2 text-slate-600"
+621	            >
+622	              {copied ? (
+623	                <Check className="h-3.5 w-3.5 text-emerald-600" />
+624	              ) : (
+625	                <Copy className="h-3.5 w-3.5" />
+626	              )}
+627	              <span className="hidden sm:inline text-[11px]">
+628	                {copied ? 'Đã sao chép' : 'Sao chép'}
+629	              </span>
+630	            </Button>
+631	
+632	            <Button
+633	              type="button"
+634	              variant="ghost"
+635	              size="sm"
+636	              onClick={handleShare}
+637	              title="Chia sẻ"
+638	              className="h-7 gap-1 rounded-full px-2 text-slate-600"
+639	            >
+640	              <Share2 className="h-3.5 w-3.5" />
+641	              <span className="hidden sm:inline text-[11px]">Chia sẻ</span>
+642	            </Button>
+643	
+644	            <div className="relative">
+645	              <Button
+646	                type="button"
+647	                variant="ghost"
+648	                size="sm"
+649	                onClick={() => setDownloadMenuOpen((value) => !value)}
+650	                title="Tải xuống"
+651	                aria-expanded={downloadMenuOpen}
+652	                className="h-7 gap-1 rounded-full px-2 text-slate-600"
+653	              >
+654	                <Download className="h-3.5 w-3.5" />
+655	                <span className="hidden sm:inline text-[11px]">Tải xuống</span>
+656	                <ChevronDown className="h-3 w-3" />
+657	              </Button>
+658	
+659	              {downloadMenuOpen && (
+660	                <div className="absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl">
+661	                  <button
+662	                    type="button"
+663	                    onClick={handleExportPdf}
+664	                    className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[12px] text-slate-700 hover:bg-slate-50"
+665	                  >
+666	                    <FileDown className="h-4 w-4 text-red-600" />
+667	                    Tải xuống PDF
+668	                  </button>
+669	
+670	                  <button
+671	                    type="button"
+672	                    onClick={handleExportDoc}
+673	                    className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[12px] text-slate-700 hover:bg-slate-50"
+674	                  >
+675	                    <FileText className="h-4 w-4 text-blue-600" />
+676	                    Tải xuống Word (.doc)
+677	                  </button>
+678	                </div>
+679	              )}
+680	            </div>
+681	
+682	            <div className="mx-1 h-4 w-px bg-slate-200" />
+683	
+684	            <Button
+685	              type="button"
+686	              variant="ghost"
+687	              size="sm"
+688	              onClick={() => onOpenChange(false)}
+689	              title="Đóng"
+690	              className="h-7 w-7 rounded-full p-0 text-slate-600"
+691	            >
+692	              <X className="h-4 w-4" />
+693	            </Button>
+694	          </div>
+695	        </header>
+696	
+697	        {/* Main layout */}
+698	        <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
+699	          {/* Table of contents */}
+700	          <aside className="hidden w-[215px] shrink-0 flex-col border-r border-slate-200 bg-slate-50/40 md:flex">
+701	            <div className="flex h-[42px] shrink-0 items-center gap-2 border-b border-slate-200 px-3.5">
+702	              <List className="h-3.5 w-3.5 text-slate-500" />
+703	              <span className="text-[11px] font-semibold text-slate-700">
+704	                Mục lục
+705	              </span>
+706	            </div>
+707	
+708	            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
+709	              {headings.length > 0 ? (
+710	                <nav className="space-y-0.5">
+711	                  {headings.map((heading) => {
+712	                    const isActive = activeHeading === heading.id
+713	
+714	                    return (
+715	                      <button
+716	                        key={heading.id}
+717	                        type="button"
+718	                        onClick={() => handleNavigate(heading.id)}
+719	                        aria-current={isActive ? 'location' : undefined}
+720	                        className={`relative flex w-full items-start rounded-md px-2 py-1.5 text-left text-[11px] leading-[1.45] transition-colors ${
+721	                          isActive
+722	                            ? 'bg-teal-50 font-semibold text-teal-800'
+723	                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+724	                        }`}
+725	                        style={{
+726	                          paddingLeft: `${9 + (heading.level - 1) * 11}px`,
+727	                        }}
+728	                      >
+729	                        {isActive && (
+730	                          <span className="absolute bottom-1 left-0 top-1 w-[3px] rounded-full bg-teal-600" />
+731	                        )}
+732	
+733	                        <span className="line-clamp-3">
+734	                          {heading.text}
+735	                        </span>
+736	                      </button>
+737	                    )
+738	                  })}
+739	                </nav>
+740	              ) : (
+741	                <p className="px-2 py-2 text-xs text-slate-400">
+742	                  Chưa tìm thấy tiêu đề.
+743	                </p>
+744	              )}
+745	            </div>
+746	          </aside>
+747	
+748	          {/* Document */}
+749	          <main
+750	            ref={contentRef}
+751	            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth bg-white"
+752	          >
+753	            <article
+754	              ref={articleRef}
+755	              className="mx-auto w-full max-w-[880px] px-5 py-4 sm:px-7 lg:px-8"
+756	            >
+757	              <div className="mb-4 border-b border-slate-200 pb-3">
+758	                <div className="mb-1 flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.13em] text-teal-700">
+759	                  <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
+760	                  AI Generated Report
+761	                </div>
+762	
+763	                <h1 className="text-[21px] font-bold leading-tight tracking-tight text-slate-900">
+764	                  {reportTitle}
+765	                </h1>
+766	              </div>
+767	
+768	              <div className="report-markdown">
+769	                <ReactMarkdown
+770	                  remarkPlugins={[remarkGfm]}
+771	                  components={markdownComponents}
+772	                >
+773	                  {reportContent || '*Chưa có nội dung báo cáo.*'}
+774	                </ReactMarkdown>
+775	              </div>
+776	
+777	              {/* References */}
+778	              {citations.length > 0 && (
+779	                <section
+780	                  ref={referencesRef}
+781	                  className="mt-7 scroll-mt-4 border-t border-slate-200 pt-4"
+782	                >
+783	                  <div className="mb-3 flex items-center gap-2">
+784	                    <BookOpen className="h-4 w-4 text-teal-700" />
+785	                    <div>
+786	                      <h2 className="text-[13px] font-bold text-slate-900">
+787	                        Tài liệu tham khảo
+788	                      </h2>
+789	                      <p className="text-[10px] text-slate-500">
+790	                        {citations.length} nguồn
+791	                      </p>
+792	                    </div>
+793	                  </div>
+794	
+795	                  <div className="space-y-1.5">
+796	                    {citations.map((citation, index) => (
+797	                      <div
+798	                        key={`${citation.ref}-${citation.n ?? index}`}
+799	                        className="rounded-md border border-slate-200 bg-slate-50/50 p-2.5"
+800	                      >
+801	                        <div className="flex items-start gap-2">
+802	                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-white text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+803	                            {citation.n ?? index + 1}
+804	                          </span>
+805	
+806	                          <div className="min-w-0 flex-1">
+807	                            <p className="mb-0.5 text-[11px] font-semibold text-slate-800">
+808	                              {getCitationLabel(citation)}
+809	                            </p>
+810	
+811	                            {citation.quote && (
+812	                              <p className="mb-1.5 line-clamp-3 text-[11px] leading-4 text-slate-600">
+813	                                {citation.quote
+814	                                  .replace(
+815	                                    /URL Source:\s*https?:\/\/\S+/gi,
+816	                                    ''
+817	                                  )
+818	                                  .trim()}
+819	                              </p>
+820	                            )}
+821	
+822	                            {(citation.sourceId || citation.url) && (
+823	                              <button
+824	                                type="button"
+825	                                onClick={() => {
+826	                                  if (citation.sourceId) {
+827	                                    handleOpenCitation(citation.n ?? index + 1)
+828	                                  } else if (citation.url) {
+829	                                    window.open(
+830	                                      citation.url,
+831	                                      '_blank',
+832	                                      'noopener,noreferrer'
+833	                                    )
+834	                                  }
+835	                                }}
+836	                                className="inline-flex items-center gap-1 text-[10px] font-medium text-teal-700 hover:text-teal-900"
+837	                              >
+838	                                Mở nguồn
+839	                                <ExternalLink className="h-3 w-3" />
+840	                              </button>
+841	                            )}
+842	                          </div>
+843	                        </div>
+844	                      </div>
+845	                    ))}
+846	                  </div>
+847	                </section>
+848	              )}
+849	
+850	              {/* Feedback */}
+851	              <div className="mt-6 border-t border-slate-200 py-4">
+852	                <p className="mb-2 text-[11px] font-medium text-slate-600">
+853	                  Bạn thấy báo cáo này hữu ích không?
+854	                </p>
+855	
+856	                <div className="flex gap-2">
+857	                  <Button
+858	                    type="button"
+859	                    variant="outline"
+860	                    size="sm"
+861	                    className="h-7 rounded-full border-slate-200 px-2.5 text-[11px] text-slate-600"
+862	                  >
+863	                    <ThumbsUp className="mr-1.5 h-3 w-3" />
+864	                    Hữu ích
+865	                  </Button>
+866	
+867	                  <Button
+868	                    type="button"
+869	                    variant="outline"
+870	                    size="sm"
+871	                    className="h-7 rounded-full border-slate-200 px-2.5 text-[11px] text-slate-600"
+872	                  >
+873	                    <ThumbsDown className="mr-1.5 h-3 w-3" />
+874	                    Chưa hữu ích
+875	                  </Button>
+876	                </div>
+877	              </div>
+878	            </article>
+879	          </main>
+880	        </div>
+881	      </DialogContent>
+882	    </Dialog>
+883	  )
+884	}
+
+################ frontend/src/app/(dashboard)/notebooks/[id]/reports/page.tsx ################
+1	
+2	'use client'
+3	
+4	import { useCallback, useEffect, useState } from 'react'
+5	import { useParams, useRouter } from 'next/navigation'
+6	import { apiClient } from '@/lib/api/client'
+7	import { Button } from '@/components/ui/button'
+8	
+9	import {
+10	  FileText,
+11	  Plus,
+12	  RefreshCw,
+13	  Trash2,
+14	  Save,
+15	  ArrowLeft,
+16	  Clock,
+17	} from 'lucide-react'
+18	
+19	type ReportStatus =
+20	  | 'draft'
+21	  | 'collecting'
+22	  | 'analyzing'
+23	  | 'generating'
+24	  | 'review'
+25	  | 'completed'
+26	  | 'failed'
+27	
+28	interface Report {
+29	  id: string
+30	  notebook_id: string
+31	  title: string
+32	  description: string
+33	  status: ReportStatus
+34	  config: Record<string, unknown>
+35	  current_version: number
+36	  created: string
+37	  updated: string
+38	}
+39	
+40	const statuses: ReportStatus[] = [
+41	  'draft',
+42	  'collecting',
+43	  'analyzing',
+44	  'generating',
+45	  'review',
+46	  'completed',
+47	  'failed',
+48	]
+49	
+50	const statusLabels: Record<ReportStatus, string> = {
+51	  draft: 'Bản nháp',
+52	  collecting: 'Đang thu thập',
+53	  analyzing: 'Đang phân tích',
+54	  generating: 'Đang tạo báo cáo',
+55	  review: 'Chờ duyệt',
+56	  completed: 'Hoàn thành',
+57	  failed: 'Thất bại',
+58	}
+59	
+60	export default function NotebookReportsPage() {
+61	  const params = useParams()
+62	  const router = useRouter()
+63	  const notebookId = decodeURIComponent(params.id as string)
+64	
+65	  const [reports, setReports] = useState<Report[]>([])
+66	  const [selected, setSelected] = useState<Report | null>(null)
+67	  const [loading, setLoading] = useState(true)
+68	  const [saving, setSaving] = useState(false)
+69	  const [error, setError] = useState('')
+70	
+71	  const [newTitle, setNewTitle] = useState('')
+72	  const [newDescription, setNewDescription] = useState('')
+73	
+74	  const [editTitle, setEditTitle] = useState('')
+75	  const [editDescription, setEditDescription] = useState('')
+76	  const [editStatus, setEditStatus] = useState<ReportStatus>('draft')
+77	
+78	  const loadReports = useCallback(async () => {
+79	    setLoading(true)
+80	    setError('')
+81	
+82	    try {
+83	      const response = await apiClient.get<Report[]>(
+84	        `/notebooks/${encodeURIComponent(notebookId)}/reports`
+85	      )
+86	
+87	      setReports(response.data)
+88	
+89	      setSelected((current) => {
+90	        if (!current) return null
+91	        return response.data.find((item) => item.id === current.id) ?? null
+92	      })
+93	    } catch {
+94	      setError('Không thể tải danh sách báo cáo. Vui lòng thử lại.')
+95	    } finally {
+96	      setLoading(false)
+97	    }
+98	  }, [notebookId])
+99	
+100	  useEffect(() => {
+101	    void loadReports()
+102	  }, [loadReports])
+103	
+104	  useEffect(() => {
+105	    if (!selected) return
+106	    setEditTitle(selected.title)
+107	    setEditDescription(selected.description)
+108	    setEditStatus(selected.status)
+109	  }, [selected])
+110	
+111	  const handleCreate = async (event: React.FormEvent) => {
+112	    event.preventDefault()
+113	
+114	    if (!newTitle.trim()) return
+115	
+116	    setSaving(true)
+117	    setError('')
+118	
+119	    try {
+120	      const response = await apiClient.post<Report>('/reports', {
+121	        notebook_id: notebookId,
+122	        title: newTitle.trim(),
+123	        description: newDescription.trim(),
+124	        config: {},
+125	      })
+126	
+127	      setReports((previous) => [response.data, ...previous])
+128	      setSelected(response.data)
+129	      setNewTitle('')
+130	      setNewDescription('')
+131	    } catch {
+132	      setError('Không thể tạo báo cáo. Vui lòng kiểm tra lại.')
+133	    } finally {
+134	      setSaving(false)
+135	    }
+136	  }
+137	
+138	  const handleUpdate = async (event: React.FormEvent) => {
+139	    event.preventDefault()
+140	    if (!selected || !editTitle.trim()) return
+141	
+142	    setSaving(true)
+143	    setError('')
+144	
+145	    try {
+146	      const response = await apiClient.put<Report>(
+147	        `/reports/${encodeURIComponent(selected.id)}`,
+148	        {
+149	          title: editTitle.trim(),
+150	          description: editDescription.trim(),
+151	          status: editStatus,
+152	        }
+153	      )
+154	
+155	      setReports((previous) =>
+156	        previous.map((item) =>
+157	          item.id === response.data.id ? response.data : item
+158	        )
+159	      )
+160	      setSelected(response.data)
+161	    } catch {
+162	      setError('Không thể cập nhật báo cáo.')
+163	    } finally {
+164	      setSaving(false)
+165	    }
+166	  }
+167	
+168	  const handleDelete = async (report: Report) => {
+169	    if (!window.confirm(`Bạn có chắc muốn xóa "${report.title}"?`)) return
+170	
+171	    setSaving(true)
+172	    setError('')
+173	
+174	    try {
+175	      await apiClient.delete(`/reports/${encodeURIComponent(report.id)}`)
+176	      setReports((previous) =>
+177	        previous.filter((item) => item.id !== report.id)
+178	      )
+179	
+180	      if (selected?.id === report.id) {
+181	        setSelected(null)
+182	      }
+183	    } catch {
+184	      setError('Không thể xóa báo cáo.')
+185	    } finally {
+186	      setSaving(false)
+187	    }
+188	  }
+189	
+190	  const formatDate = (value: string) => {
+191	    if (!value) return '—'
+192	    const date = new Date(value)
+193	    return Number.isNaN(date.getTime())
+194	      ? '—'
+195	      : date.toLocaleString('vi-VN')
+196	  }
+197	
+198	  return (
+199	    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+200	      <div className="mx-auto w-full max-w-7xl space-y-6 p-6">
+201	        <div className="flex flex-wrap items-center justify-between gap-3">
+202	          <div className="flex items-center gap-3">
+203	            <Button
+204	              variant="ghost"
+205	              size="icon"
+206	              onClick={() => router.push(`/notebooks/${encodeURIComponent(notebookId)}`)}
+207	              aria-label="Quay lại Notebook"
+208	            >
+209	              <ArrowLeft className="h-4 w-4" />
+210	            </Button>
+211	
+212	            <div>
+213	              <h1 className="text-2xl font-semibold tracking-tight">
+214	                Reports
+215	              </h1>
+216	              <p className="text-sm text-muted-foreground">
+217	                Quản lý các báo cáo trong Notebook này
+218	              </p>
+219	            </div>
+220	          </div>
+221	
+222	          <Button variant="outline" onClick={() => void loadReports()}>
+223	            <RefreshCw className="mr-2 h-4 w-4" />
+224	            Làm mới
+225	          </Button>
+226	        </div>
+227	
+228	        {error && (
+229	          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+230	            {error}
+231	          </div>
+232	        )}
+233	
+234	        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+235	          <div className="space-y-5">
+236	            <section className="rounded-xl border bg-card p-5">
+237	              <div className="mb-4 flex items-center gap-2">
+238	                <Plus className="h-5 w-5" />
+239	                <h2 className="font-semibold">Tạo báo cáo mới</h2>
+240	              </div>
+241	
+242	              <form onSubmit={handleCreate} className="space-y-3">
+243	                <input
+244	                  value={newTitle}
+245	                  onChange={(event) => setNewTitle(event.target.value)}
+246	                  placeholder="Tên báo cáo..."
+247	                  maxLength={300}
+248	                  required
+249	                  className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+250	                />
+251	
+252	                <textarea
+253	                  value={newDescription}
+254	                  onChange={(event) => setNewDescription(event.target.value)}
+255	                  placeholder="Mô tả báo cáo..."
+256	                  rows={3}
+257	                  className="w-full resize-y rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+258	                />
+259	
+260	                <Button type="submit" disabled={saving || !newTitle.trim()}>
+261	                  <Plus className="mr-2 h-4 w-4" />
+262	                  Tạo báo cáo
+263	                </Button>
+264	              </form>
+265	            </section>
+266	
+267	            <section className="rounded-xl border bg-card">
+268	              <div className="flex items-center justify-between border-b p-4">
+269	                <h2 className="font-semibold">Danh sách báo cáo</h2>
+270	                <span className="text-xs text-muted-foreground">
+271	                  {reports.length} báo cáo
+272	                </span>
+273	              </div>
+274	
+275	              {loading ? (
+276	                <div className="p-8 text-center text-sm text-muted-foreground">
+277	                  Đang tải báo cáo...
+278	                </div>
+279	              ) : reports.length === 0 ? (
+280	                <div className="flex flex-col items-center gap-3 p-8 text-center">
+281	                  <FileText className="h-10 w-10 text-muted-foreground/50" />
+282	                  <p className="text-sm text-muted-foreground">
+283	                    Chưa có báo cáo nào trong Notebook này.
+284	                  </p>
+285	                </div>
+286	              ) : (
+287	                <div className="divide-y">
+288	                  {reports.map((report) => (
+289	                    <button
+290	                      key={report.id}
+291	                      type="button"
+292	                      onClick={() => setSelected(report)}
+293	                      className={`w-full p-4 text-left transition-colors hover:bg-muted/50 ${
+294	                        selected?.id === report.id ? 'bg-muted' : ''
+295	                      }`}
+296	                    >
+297	                      <div className="flex items-start justify-between gap-3">
+298	                        <div className="min-w-0">
+299	                          <div className="flex items-center gap-2">
+300	                            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+301	                            <span className="truncate text-sm font-medium">
+302	                              {report.title}
+303	                            </span>
+304	                          </div>
+305	
+306	                          <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+307	                            {report.description || 'Chưa có mô tả'}
+308	                          </p>
+309	
+310	                          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+311	                            <span className="rounded-full bg-muted px-2 py-1">
+312	                              {statusLabels[report.status]}
+313	                            </span>
+314	                            <span>v{report.current_version}</span>
+315	                            <span>{formatDate(report.updated)}</span>
+316	                          </div>
+317	                        </div>
+318	
+319	                        <span
+320	                          role="button"
+321	                          tabIndex={0}
+322	                          aria-label={`Xóa ${report.title}`}
+323	                          className="rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+324	                          onClick={(event) => {
+325	                            event.stopPropagation()
+326	                            void handleDelete(report)
+327	                          }}
+328	                          onKeyDown={(event) => {
+329	                            if (event.key === 'Enter' || event.key === ' ') {
+330	                              event.preventDefault()
+331	                              event.stopPropagation()
+332	                              void handleDelete(report)
+333	                            }
+334	                          }}
+335	                        >
+336	                          <Trash2 className="h-4 w-4" />
+337	                        </span>
+338	                      </div>
+339	                    </button>
+340	                  ))}
+341	                </div>
+342	              )}
+343	            </section>
+344	          </div>
+345	
+346	          <section className="min-h-[400px] rounded-xl border bg-card">
+347	            {selected ? (
+348	              <>
+349	                <div className="flex items-center justify-between border-b p-5">
+350	                  <div>
+351	                    <h2 className="font-semibold">Thông tin báo cáo</h2>
+352	                    <p className="mt-1 text-xs text-muted-foreground">
+353	                      Chỉnh sửa thông tin và trạng thái
+354	                    </p>
+355	                  </div>
+356	                  <Button
+357	                    variant="ghost"
+358	                    size="icon"
+359	                    onClick={() => setSelected(null)}
+360	                    aria-label="Đóng chi tiết"
+361	                  >
+362	                    ×
+363	                  </Button>
+364	                </div>
+365	
+366	                <form onSubmit={handleUpdate} className="space-y-5 p-5">
+367	                  <div className="space-y-2">
+368	                    <label className="text-sm font-medium">Tên báo cáo</label>
+369	                    <input
+370	                      value={editTitle}
+371	                      onChange={(event) => setEditTitle(event.target.value)}
+372	                      maxLength={300}
+373	                      required
+374	                      className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+375	                    />
+376	                  </div>
+377	
+378	                  <div className="space-y-2">
+379	                    <label className="text-sm font-medium">Mô tả</label>
+380	                    <textarea
+381	                      value={editDescription}
+382	                      onChange={(event) => setEditDescription(event.target.value)}
+383	                      rows={5}
+384	                      className="w-full resize-y rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+385	                    />
+386	                  </div>
+387	
+388	                  <div className="space-y-2">
+389	                    <label className="text-sm font-medium">Trạng thái</label>
+390	                    <select
+391	                      value={editStatus}
+392	                      onChange={(event) =>
+393	                        setEditStatus(event.target.value as ReportStatus)
+394	                      }
+395	                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+396	                    >
+397	                      {statuses.map((status) => (
+398	                        <option key={status} value={status}>
+399	                          {statusLabels[status]}
+400	                        </option>
+401	                      ))}
+402	                    </select>
+403	                  </div>
+404	
+405	                  <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+406	                    <div className="mb-2 flex items-center gap-2">
+407	                      <Clock className="h-3.5 w-3.5" />
+408	                      Cập nhật: {formatDate(selected.updated)}
+409	                    </div>
+410	                    <div>Phiên bản hiện tại: v{selected.current_version}</div>
+411	                    <div className="mt-1 break-all">ID: {selected.id}</div>
+412	                  </div>
+413	
+414	                  <Button
+415	                    type="submit"
+416	                    disabled={saving || !editTitle.trim()}
+417	                  >
+418	                    <Save className="mr-2 h-4 w-4" />
+419	                    Lưu thay đổi
+420	                  </Button>
+421	                </form>
+422	              </>
+423	            ) : (
+424	              <div className="flex h-full min-h-[400px] flex-col items-center justify-center gap-3 p-8 text-center">
+425	                <FileText className="h-12 w-12 text-muted-foreground/40" />
+426	                <h2 className="font-medium">Chi tiết báo cáo</h2>
+427	                <p className="max-w-xs text-sm text-muted-foreground">
+428	                  Chọn một báo cáo trong danh sách để xem và chỉnh sửa thông tin.
+429	                </p>
+430	              </div>
+431	            )}
+432	          </section>
+433	        </div>
+434	      </div>
+435	    </div>
+436	  )
+437	}
+
+#### D. Studio: mo report, hien danh sach, getReportContent ####
+
+################ frontend/src/app/(dashboard)/notebooks/components/StudioColumn.tsx [170-330] ################
+170	    title?: string | null
+171	    data: QuizData
+172	  } | null>(null)
+173	
+174	  const [reportConfigOpen, setReportConfigOpen] = useState(false)
+175	
+176	  // Studio Outputs - Reports
+177	  const [reports, setReports] = useState<ReportResponse[]>([])
+178	  const [reportsLoading, setReportsLoading] = useState(true)
+179	  const [selectedReport, setSelectedReport] =
+180	    useState<ReportResponse | null>(null)
+181	
+182	  // Load reports belonging to this notebook.
+183	  const loadReports = useCallback(async () => {
+184	    try {
+185	      const items = await reportsApi.list(notebookId)
+186	      setReports(items)
+187	    } catch (error) {
+188	      console.error('Failed to load notebook reports:', error)
+189	    } finally {
+190	      setReportsLoading(false)
+191	    }
+192	  }, [notebookId])
+193	
+194	  useEffect(() => {
+195	    void loadReports()
+196	
+197	    const handleReportsUpdated = () => {
+198	      void loadReports()
+199	    }
+200	
+201	    window.addEventListener('notebook-reports-updated', handleReportsUpdated)
+202	
+203	    return () => {
+204	      window.removeEventListener(
+205	        'notebook-reports-updated',
+206	        handleReportsUpdated
+207	      )
+208	    }
+209	  }, [loadReports])
+210	
+211	  // Restore the report after returning from a source detail page.
+212	  useEffect(() => {
+213	    if (reportsLoading || reports.length === 0) return
+214	
+215	    const params = new URLSearchParams(window.location.search)
+216	    const reportId = params.get('reportId')
+217	
+218	    if (!reportId) return
+219	
+220	    const report = reports.find((item) => item.id === reportId)
+221	
+222	    if (report) {
+223	      setSelectedReport(report)
+224	    }
+225	  }, [reports, reportsLoading])
+226	
+227	  const handleOpenReport = (report: ReportResponse) => {
+228	    setSelectedReport(report)
+229	
+230	    router.replace(
+231	      `/notebooks/${encodeURIComponent(notebookId)}?reportId=${encodeURIComponent(report.id)}`,
+232	      { scroll: false }
+233	    )
+234	  }
+235	
+236	  const handleCloseReport = () => {
+237	    setSelectedReport(null)
+238	
+239	    router.replace(
+240	      `/notebooks/${encodeURIComponent(notebookId)}`,
+241	      { scroll: false }
+242	    )
+243	  }
+244	
+245	  const getReportContent = (report: ReportResponse) => {
+246	    const content = report.config?.content
+247	    return typeof content === 'string' ? content : ''
+248	  }
+249	
+250	  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+251	  const [noteToDelete, setNoteToDelete] = useState<string | null>(null)
+252	  const [noteToRename, setNoteToRename] = useState<NoteResponse | null>(null)
+253	
+254	  const generateMindMap = useGenerateMindMap()
+255	  const reviseMindMap = useReviseMindMap()
+256	  const generateQuiz = useGenerateQuiz()
+257	  const generateFlashcards = useGenerateFlashcards()
+258	  const deleteNote = useDeleteNote()
+259	  const updateNote = useUpdateNote()
+260	
+261	  const outputs = useMemo(
+262	    () =>
+263	      (notes ?? []).flatMap((note) => {
+264	        const kind = outputKind(note)
+265	        return kind ? [{ note, kind }] : []
+266	      }),
+267	    [notes]
+268	  )
+269	
+270	  const configSources = useMemo(
+271	    () => (sources ?? []).map((s) => ({ id: s.id, title: sourceTitle(s) })),
+272	    [sources]
+273	  )
+274	
+275	  const defaultSelectedIds = useMemo(
+276	    () =>
+277	      (sources ?? [])
+278	        .filter((s) => sourceContextSelections?.[s.id] !== 'off')
+279	        .map((s) => s.id),
+280	    [sources, sourceContextSelections]
+281	  )
+282	
+283	  const handleSubmitConfig = async (values: MindMapConfigValues) => {
+284	    setConfigOpen(false)
+285	
+286	    try {
+287	      const note = await generateMindMap.mutateAsync({
+288	        notebookId,
+289	        sourceIds: values.sourceIds,
+290	        language: values.language,
+291	        topic: values.topic,
+292	      })
+293	
+294	      if (values.openWhenDone) {
+295	        setMindMap({
+296	          title: note.title,
+297	          markdown: note.content ?? '',
+298	          noteId: note.id,
+299	        })
+300	        setMindMapOpen(true)
+301	      } else {
+302	        toast.success(
+303	          tr(
+304	            'Sơ đồ tư duy đã sẵn sàng trong Studio',
+305	            'Your mind map is ready in Studio'
+306	          )
+307	        )
+308	      }
+309	    } catch {
+310	      // Error toast is shown by the hook.
+311	    }
+312	  }
+313	
+314	  const handleOpenMindMap = async (note: NoteResponse) => {
+315	    try {
+316	      const full = await mindmapApi.get(note.id)
+317	
+318	      setMindMap({
+319	        title: full.title,
+320	        markdown: full.content ?? '',
+321	        noteId: note.id,
+322	      })
+323	      setMindMapOpen(true)
+324	    } catch {
+325	      toast.error(
+326	        tr('Không mở được sơ đồ tư duy', 'Failed to open mind map')
+327	      )
+328	    }
+329	  }
+330	
+70:import { ReportViewerDialog } from '@/components/notebooks/ReportViewerDialog'
+179:  const [selectedReport, setSelectedReport] =
+854:      <ReportViewerDialog
+855:        open={selectedReport !== null}
+859:        title={selectedReport?.title}
+861:          selectedReport
+862:            ? getReportContent(selectedReport)
+866:        reportId={selectedReport?.id ?? ''}
+
+#### E. API report (FE + BE) + source_sync ####
+
+################ frontend/src/lib/api/reports.ts ################
+1	
+2	import apiClient from './client'
+3	
+4	export interface ReportCreateRequest {
+5	  notebook_id: string
+6	  title: string
+7	  description?: string
+8	  config?: Record<string, unknown>
+9	}
+10	
+11	export interface ReportUpdateRequest {
+12	  title?: string
+13	  description?: string
+14	  status?: 'draft' | 'collecting' | 'analyzing' | 'generating' | 'review' | 'completed' | 'failed'
+15	  config?: Record<string, unknown>
+16	}
+17	
+18	export interface ReportResponse {
+19	  id: string
+20	  notebook_id: string
+21	  title: string
+22	  description: string
+23	  status: string
+24	  config: Record<string, unknown>
+25	  current_version: number
+26	  created: string
+27	  updated: string
+28	}
+29	
+30	export const reportsApi = {
+31	  create: async (data: ReportCreateRequest) => {
+32	    const response = await apiClient.post<ReportResponse>('/reports', data)
+33	    return response.data
+34	  },
+35	
+36	  list: async (notebookId: string) => {
+37	    const response = await apiClient.get<ReportResponse[]>(
+38	      `/notebooks/${notebookId}/reports`
+39	    )
+40	    return response.data
+41	  },
+42	
+43	  get: async (reportId: string) => {
+44	    const response = await apiClient.get<ReportResponse>(
+45	      `/reports/${reportId}`
+46	    )
+47	    return response.data
+48	  },
+49	
+50	  update: async (reportId: string, data: ReportUpdateRequest) => {
+51	    const response = await apiClient.put<ReportResponse>(
+52	      `/reports/${reportId}`,
+53	      data
+54	    )
+55	    return response.data
+56	  },
+57	
+58	  delete: async (reportId: string) => {
+59	    const response = await apiClient.delete(`/reports/${reportId}`)
+60	    return response.data
+61	  },
+62	}
+
+################ api/routers/reports.py ################
+1	﻿"""CRUD API for first-class Notebook Reports."""
+2	from fastapi import APIRouter, HTTPException, Response, status
+3	from loguru import logger
+4	
+5	from api.models_reports import ReportCreate, ReportResponse, ReportUpdate
+6	from open_notebook.domain.notebook import Notebook
+7	from open_notebook.domain.report import Report
+8	from open_notebook.reports.source_sync import (
+9	    delete_report_source,
+10	    sync_report_source,
+11	)
+12	from open_notebook.exceptions import (
+13	    InvalidInputError,
+14	    NotFoundError,
+15	    OpenNotebookError,
+16	)
+17	
+18	router = APIRouter()
+19	
+20	
+21	def to_response(report: Report) -> ReportResponse:
+22	    return ReportResponse(
+23	        id=report.id or "",
+24	        notebook_id=report.notebook_id,
+25	        title=report.title,
+26	        description=report.description,
+27	        status=report.status,
+28	        config=report.config,
+29	        current_version=report.current_version,
+30	        created=str(report.created or ""),
+31	        updated=str(report.updated or ""),
+32	    )
+33	
+34	
+35	@router.post(
+36	    "/reports",
+37	    response_model=ReportResponse,
+38	    status_code=status.HTTP_201_CREATED,
+39	)
+40	async def create_report(request: ReportCreate):
+41	    try:
+42	        await Notebook.get(request.notebook_id)
+43	        report = Report(
+44	            notebook_id=request.notebook_id,
+45	            title=request.title,
+46	            description=request.description,
+47	            config=request.config,
+48	        )
+49	        await report.save()
+50	        # Mirror the report as a Source so AI can read it (best effort)
+51	        try:
+52	            await sync_report_source(report)
+53	        except Exception:
+54	            logger.exception("Unable to mirror report as source")
+55	        return to_response(report)
+56	    except NotFoundError:
+57	        raise HTTPException(status_code=404, detail="Notebook not found")
+58	    except InvalidInputError as exc:
+59	        raise HTTPException(status_code=400, detail=str(exc))
+60	    except OpenNotebookError:
+61	        raise
+62	    except Exception:
+63	        logger.exception("Unable to create report")
+64	        raise HTTPException(status_code=500, detail="Unable to create report")
+65	
+66	
+67	@router.get(
+68	    "/notebooks/{notebook_id}/reports",
+69	    response_model=list[ReportResponse],
+70	)
+71	async def list_reports(notebook_id: str):
+72	    try:
+73	        await Notebook.get(notebook_id)
+74	        reports = await Report.for_notebook(notebook_id)
+75	        return [to_response(report) for report in reports]
+76	    except NotFoundError:
+77	        raise HTTPException(status_code=404, detail="Notebook not found")
+78	    except OpenNotebookError:
+79	        raise
+80	    except Exception:
+81	        logger.exception("Unable to list notebook reports")
+82	        raise HTTPException(status_code=500, detail="Unable to list reports")
+83	
+84	
+85	@router.get("/reports/{report_id}", response_model=ReportResponse)
+86	async def get_report(report_id: str):
+87	    try:
+88	        return to_response(await Report.get(report_id))
+89	    except NotFoundError:
+90	        raise HTTPException(status_code=404, detail="Report not found")
+91	    except OpenNotebookError:
+92	        raise
+93	    except Exception:
+94	        logger.exception("Unable to fetch report")
+95	        raise HTTPException(status_code=500, detail="Unable to fetch report")
+96	
+97	
+98	@router.put("/reports/{report_id}", response_model=ReportResponse)
+99	async def update_report(report_id: str, request: ReportUpdate):
+100	    try:
+101	        report = await Report.get(report_id)
+102	        fields = request.model_fields_set
+103	
+104	        if "title" in fields and request.title is not None:
+105	            report.title = request.title.strip()
+106	        if "description" in fields:
+107	            report.description = request.description or ""
+108	        if "status" in fields and request.status is not None:
+109	            report.status = request.status
+110	        if "config" in fields and request.config is not None:
+111	            # Keep the link to the mirrored source if the client omits it
+112	            previous_source_id = (report.config or {}).get("source_id")
+113	            report.config = request.config
+114	            if previous_source_id and "source_id" not in report.config:
+115	                report.config = {**report.config, "source_id": previous_source_id}
+116	
+117	        await report.save()
+118	        # Refresh the mirrored source when the report content changed
+119	        try:
+120	            await sync_report_source(report)
+121	        except Exception:
+122	            logger.exception("Unable to refresh report source")
+123	        return to_response(report)
+124	    except NotFoundError:
+125	        raise HTTPException(status_code=404, detail="Report not found")
+126	    except InvalidInputError as exc:
+127	        raise HTTPException(status_code=400, detail=str(exc))
+128	    except OpenNotebookError:
+129	        raise
+130	    except Exception:
+131	        logger.exception("Unable to update report")
+132	        raise HTTPException(status_code=500, detail="Unable to update report")
+133	
+134	
+135	@router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
+136	async def delete_report(report_id: str):
+137	    try:
+138	        report = await Report.get(report_id)
+139	        # Remove the mirrored source together with the report
+140	        await delete_report_source(report)
+141	        await report.delete_with_children()
+142	        return Response(status_code=status.HTTP_204_NO_CONTENT)
+143	    except NotFoundError:
+144	        raise HTTPException(status_code=404, detail="Report not found")
+145	    except OpenNotebookError:
+146	        raise
+147	    except Exception:
+148	        logger.exception("Unable to delete report")
+149	        raise HTTPException(status_code=500, detail="Unable to delete report")
+
+################ api/models_reports.py ################
+1	﻿"""Pydantic contracts for Reports API."""
+2	from typing import Any, Literal
+3	
+4	from pydantic import BaseModel, Field, field_validator
+5	
+6	ReportStatusValue = Literal[
+7	    "draft", "collecting", "analyzing", "generating",
+8	    "review", "completed", "failed",
+9	]
+10	
+11	
+12	class ReportCreate(BaseModel):
+13	    notebook_id: str = Field(..., min_length=1)
+14	    title: str = Field(..., min_length=1, max_length=300)
+15	    description: str = ""
+16	    config: dict[str, Any] = Field(default_factory=dict)
+17	
+18	    @field_validator("notebook_id", "title")
+19	    @classmethod
+20	    def strip_required_text(cls, value: str) -> str:
+21	        value = value.strip()
+22	        if not value:
+23	            raise ValueError("Field cannot be empty")
+24	        return value
+25	
+26	
+27	class ReportUpdate(BaseModel):
+28	    title: str | None = Field(None, min_length=1, max_length=300)
+29	    description: str | None = None
+30	    status: ReportStatusValue | None = None
+31	    config: dict[str, Any] | None = None
+32	
+33	
+34	class ReportResponse(BaseModel):
+35	    id: str
+36	    notebook_id: str
+37	    title: str
+38	    description: str
+39	    status: ReportStatusValue
+40	    config: dict[str, Any]
+41	    current_version: int
+42	    created: str
+43	    updated: str
+
+################ open_notebook/reports/source_sync.py ################
+1	"""Mirror a completed report as a notebook Source so chat/AI can read it."""
+2	from loguru import logger
+3	
+4	from open_notebook.database.repository import ensure_record_id, repo_query
+5	from open_notebook.domain.notebook import Source
+6	from open_notebook.domain.report import Report
+7	from open_notebook.utils.citation_context import strip_citations_block
+8	
+9	# Key in report.config that links the report to its mirrored source
+10	SOURCE_ID_KEY = "source_id"
+11	
+12	
+13	def _report_text(report: Report) -> str:
+14	    content = (report.config or {}).get("content")
+15	    if not isinstance(content, str):
+16	        return ""
+17	    # Do not feed the <citations> block back to the model as source text
+18	    return strip_citations_block(content).strip()
+19	
+20	
+21	def _source_title(report: Report) -> str:
+22	    return f"Báo cáo: {report.title}"
+23	
+24	
+25	async def _vectorize_quietly(source: Source) -> None:
+26	    # Embedding needs an embedding model; never fail the report because of it
+27	    try:
+28	        await source.vectorize()
+29	    except Exception as e:
+30	        logger.warning(f"Could not embed report source {source.id}: {e}")
+31	
+32	
+33	async def sync_report_source(report: Report) -> None:
+34	    """Create or refresh the Source that mirrors this report's content."""
+35	    text = _report_text(report)
+36	    if not text:
+37	        return
+38	
+39	    title = _source_title(report)
+40	    config = dict(report.config or {})
+41	
+42	    source = None
+43	    existing_id = config.get(SOURCE_ID_KEY)
+44	    if existing_id:
+45	        try:
+46	            source = await Source.get(existing_id)
+47	        except Exception:
+48	            source = None  # deleted by the user: recreate below
+49	
+50	    if source is None:
+51	        source = Source(title=title, full_text=text)
+52	        await source.save()
+53	        await source.add_to_notebook(report.notebook_id)
+54	        config[SOURCE_ID_KEY] = source.id
+55	        report.config = config
+56	        await report.save()
+57	    elif source.full_text != text or source.title != title:
+58	        source.title = title
+59	        source.full_text = text
+60	        await source.save()
+61	        # Old chunks no longer match the text: drop them before re-embedding
+62	        await repo_query(
+63	            "DELETE source_embedding WHERE source = $source_id",
+64	            {"source_id": ensure_record_id(source.id)},
+65	        )
+66	    else:
+67	        return  # nothing changed
+68	
+69	    await _vectorize_quietly(source)
+70	
+71	
+72	async def delete_report_source(report: Report) -> None:
+73	    """Remove the mirrored Source when the report is deleted."""
+74	    source_id = (report.config or {}).get(SOURCE_ID_KEY)
+75	    if not source_id:
+76	        return
+77	    try:
+78	        source = await Source.get(source_id)
+79	        await source.delete()
+80	    except Exception as e:
+81	        logger.warning(f"Could not delete report source {source_id}: {e}")
+
+#### F. Component render markdown dung chung (de export cung kieu) ####
+frontend/src/app/(dashboard)/search/page.test.tsx
+frontend/src/app/(dashboard)/search/page.tsx
+frontend/src/app/(dashboard)/transformations/components/TransformationPlayground.tsx
+frontend/src/components/notebooks/ReportViewerDialog.tsx
+frontend/src/components/search/StreamingResponse.tsx
+frontend/src/components/sources/ChatPanel.tsx
+frontend/src/components/sources/SourceDetailContent.tsx
+frontend/src/components/sources/SourceInsightDialog.tsx
+frontend/src/components/ui/markdown-editor.test.tsx
+frontend/src/components/ui/markdown-renderer.test.tsx
+
+#### G. Chat sendMessage: de dung lai cho 'nho AI sua report' ####
+27:export function useNotebookChat({
+232:  const sendMessage = useCallback(async (
+296:      const response = await chatApi.sendMessage({
+429:    sendMessage,
+
+################ api/routers/chat.py [1-60] ################
+1	import asyncio
+2	import traceback
+3	from typing import Any, Dict, List, Optional
+4	from uuid import uuid4
+5	
+6	from fastapi import APIRouter, HTTPException, Query
+7	from langchain_core.runnables import RunnableConfig
+8	from loguru import logger
+9	from pydantic import BaseModel, Field
+10	
+11	from api.routers._chat_shared import (
+12	    ChatMessage,
+13	    SuccessResponse,
+14	    extract_chat_messages,
+15	    get_session_or_404,
+16	)
+17	from open_notebook.database.repository import ensure_record_id, repo_query
+18	from open_notebook.domain.notebook import ChatSession, Notebook
+19	from open_notebook.exceptions import (
+20	    NotFoundError,
+21	    OpenNotebookError,
+22	)
+23	from open_notebook.graphs.chat import graph as chat_graph
+24	from open_notebook.utils import token_count
+25	from open_notebook.utils.context_builder import build_notebook_context
+26	from open_notebook.utils.graph_utils import (
+27	    get_session_message_count,
+28	    invoke_chat_turn,
+29	)
+30	
+31	router = APIRouter()
+32	
+33	
+34	# Request/Response models
+35	class CreateSessionRequest(BaseModel):
+36	    notebook_id: str = Field(..., description="Notebook ID to create session for")
+37	    title: Optional[str] = Field(None, description="Optional session title")
+38	    model_override: Optional[str] = Field(
+39	        None, description="Optional model override for this session"
+40	    )
+41	
+42	
+43	class UpdateSessionRequest(BaseModel):
+44	    title: Optional[str] = Field(None, description="New session title")
+45	    model_override: Optional[str] = Field(
+46	        None, description="Model override for this session"
+47	    )
+48	
+49	
+50	class ChatSessionResponse(BaseModel):
+51	    id: str = Field(..., description="Session ID")
+52	    title: str = Field(..., description="Session title")
+53	    notebook_id: Optional[str] = Field(None, description="Notebook ID")
+54	    created: str = Field(..., description="Creation timestamp")
+55	    updated: str = Field(..., description="Last update timestamp")
+56	    message_count: Optional[int] = Field(
+57	        None, description="Number of messages in session"
+58	    )
+59	    model_override: Optional[str] = Field(
+60	        None, description="Model override for this session"

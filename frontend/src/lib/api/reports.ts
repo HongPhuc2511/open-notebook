@@ -55,6 +55,16 @@ export const reportsApi = {
     return response.data
   },
 
+  // Ask the AI to revise a report (backend also refreshes its mirrored source)
+  revise: async (reportId: string, instruction: string, useSources = false) => {
+    const response = await apiClient.post<ReportResponse>(
+      `/reports/${reportId}/revise`,
+      { instruction, use_sources: useSources },
+      { timeout: 180000 }
+    )
+    return response.data
+  },
+
   delete: async (reportId: string) => {
     const response = await apiClient.delete(`/reports/${reportId}`)
     return response.data

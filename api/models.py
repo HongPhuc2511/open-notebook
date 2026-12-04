@@ -840,6 +840,16 @@ class MindMapRequest(BaseModel):
     )
 
 
+class MindMapReviseRequest(BaseModel):
+    instruction: str = Field(
+        ..., min_length=1, max_length=2000, description="What to change in the mind map"
+    )
+    model_id: str | None = Field(None, description="Override the LLM model")
+    source_ids: list[str] | None = Field(
+        None, description="Optional sources the AI may use for new facts"
+    )
+
+
 class QuizRequest(BaseModel):
     notebook_id: str = Field(..., description="Notebook to build the quiz for")
     source_ids: list[str] | None = Field(

@@ -1,21 +1,38 @@
+
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Download, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
+import { Input } from '@/components/ui/input'
+import { Download, Loader2, Maximize2, Send, ZoomIn, ZoomOut } from 'lucide-react'
+import { useTranslation } from '@/lib/hooks/use-translation'
 
 interface MindMapDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title?: string | null
   markdown: string
+  // Optional: when provided, a box is shown to ask the AI to revise the mind map.
+  // Return false to keep the typed instruction (e.g. when the request failed).
+  onRevise?: (instruction: string) => Promise<boolean | void>
+  revising?: boolean
 }
 
-export function MindMapDialog({ open, onOpenChange, title, markdown }: MindMapDialogProps) {
+export function MindMapDialog({
+  open,
+  onOpenChange,
+  title,
+  markdown,
+  onRevise,
+  revising = false,
+}: MindMapDialogProps) {
+  const { language } = useTranslation()
+  const vi = language?.startsWith('vi')
   const svgRef = useRef<SVGSVGElement | null>(null)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mmRef = useRef<any>(null)
+  const [instruction, setInstruction] = useState('')
 
   useEffect(() => {
     if (!open || !markdown) return
@@ -51,6 +68,14 @@ export function MindMapDialog({ open, onOpenChange, title, markdown }: MindMapDi
     URL.revokeObjectURL(url)
   }
 
+  const submitRevision = async (e: FormEvent) => {
+    e.preventDefault()
+    const text = instruction.trim()
+    if (!text || !onRevise || revising) return
+    const ok = await onRevise(text)
+    if (ok !== false) setInstruction('')
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[80vh] max-w-5xl flex-col gap-3">
@@ -74,6 +99,27 @@ export function MindMapDialog({ open, onOpenChange, title, markdown }: MindMapDi
             </Button>
           </div>
         </div>
+        {onRevise && (
+          <form className="flex gap-2" onSubmit={submitRevision}>
+            <Input
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              disabled={revising}
+              placeholder={
+                vi
+                  ? 'Nhờ AI chỉnh sửa, ví dụ: thêm nhánh về chi phí, gộp nhánh 2 và 3...'
+                  : 'Ask AI to revise, e.g. add a branch about costs, merge branches 2 and 3...'
+              }
+            />
+            <Button type="submit" disabled={revising || !instruction.trim()}>
+              {revising ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+            </Button>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   )
