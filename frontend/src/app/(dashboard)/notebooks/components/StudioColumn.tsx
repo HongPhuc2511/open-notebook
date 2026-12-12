@@ -69,6 +69,7 @@ import {
 } from '@/components/notebooks/ReportCreationDialog'
 import { ReportViewerDialog } from '@/components/notebooks/ReportViewerDialog'
 
+import { ResearchPlannerDialog } from '@/components/notebooks/ResearchPlannerDialog'
 interface StudioColumnProps {
   sources?: SourceListResponse[]
   sourceContextSelections?: Record<string, ContextMode>
@@ -138,9 +139,9 @@ export function StudioColumn({
     language?.startsWith('vi') ? vi : en
 
   const studioLabel = t('notebooks.studioTitle')
-  const mindMapLabel = tr('Sơ đồ tư duy', 'Mind map')
-  const quizLabel = tr('Bài kiểm tra', 'Quiz')
-  const flashcardsLabel = tr('Thẻ ghi nhớ', 'Flashcards')
+  const mindMapLabel = tr('SÃ†Â¡ Ã„â€˜Ã¡Â»â€œ tÃ†Â° duy', 'Mind map')
+  const quizLabel = tr('BÃƒÂ i kiÃ¡Â»Æ’m tra', 'Quiz')
+  const flashcardsLabel = tr('ThÃ¡ÂºÂ» ghi nhÃ¡Â»â€º', 'Flashcards')
 
   const { notesCollapsed, toggleNotes } = useNotebookColumnsStore()
 
@@ -172,7 +173,7 @@ export function StudioColumn({
   } | null>(null)
 
   const [reportConfigOpen, setReportConfigOpen] = useState(false)
-
+  const [researchPlannerOpen, setResearchPlannerOpen] = useState(false)
   // Studio Outputs - Reports
   const [reports, setReports] = useState<ReportResponse[]>([])
   const [reportsLoading, setReportsLoading] = useState(true)
@@ -337,7 +338,7 @@ export function StudioColumn({
       } else {
         toast.success(
           tr(
-            'Sơ đồ tư duy đã sẵn sàng trong Studio',
+            'SÃ†Â¡ Ã„â€˜Ã¡Â»â€œ tÃ†Â° duy Ã„â€˜ÃƒÂ£ sÃ¡ÂºÂµn sÃƒÂ ng trong Studio',
             'Your mind map is ready in Studio'
           )
         )
@@ -359,7 +360,7 @@ export function StudioColumn({
       setMindMapOpen(true)
     } catch {
       toast.error(
-        tr('Không mở được sơ đồ tư duy', 'Failed to open mind map')
+        tr('KhÃƒÂ´ng mÃ¡Â»Å¸ Ã„â€˜Ã†Â°Ã¡Â»Â£c sÃ†Â¡ Ã„â€˜Ã¡Â»â€œ tÃ†Â° duy', 'Failed to open mind map')
       )
     }
   }
@@ -393,7 +394,7 @@ export function StudioColumn({
 
     if (!data) {
       toast.error(
-        tr('Không mở được bài kiểm tra', 'Failed to open quiz')
+        tr('KhÃƒÂ´ng mÃ¡Â»Å¸ Ã„â€˜Ã†Â°Ã¡Â»Â£c bÃƒÂ i kiÃ¡Â»Æ’m tra', 'Failed to open quiz')
       )
       return
     }
@@ -421,7 +422,7 @@ export function StudioColumn({
       } else {
         toast.success(
           tr(
-            'Bài kiểm tra đã sẵn sàng trong Studio',
+            'BÃƒÂ i kiÃ¡Â»Æ’m tra Ã„â€˜ÃƒÂ£ sÃ¡ÂºÂµn sÃƒÂ ng trong Studio',
             'Your quiz is ready in Studio'
           )
         )
@@ -437,7 +438,7 @@ export function StudioColumn({
       showQuiz(full.title, full.content)
     } catch {
       toast.error(
-        tr('Không mở được bài kiểm tra', 'Failed to open quiz')
+        tr('KhÃƒÂ´ng mÃ¡Â»Å¸ Ã„â€˜Ã†Â°Ã¡Â»Â£c bÃƒÂ i kiÃ¡Â»Æ’m tra', 'Failed to open quiz')
       )
     }
   }
@@ -450,7 +451,7 @@ export function StudioColumn({
 
     if (!data) {
       toast.error(
-        tr('Không mở được thẻ ghi nhớ', 'Failed to open flashcards')
+        tr('KhÃƒÂ´ng mÃ¡Â»Å¸ Ã„â€˜Ã†Â°Ã¡Â»Â£c thÃ¡ÂºÂ» ghi nhÃ¡Â»â€º', 'Failed to open flashcards')
       )
       return
     }
@@ -479,7 +480,7 @@ export function StudioColumn({
       } else {
         toast.success(
           tr(
-            'Thẻ ghi nhớ đã sẵn sàng trong Studio',
+            'ThÃ¡ÂºÂ» ghi nhÃ¡Â»â€º Ã„â€˜ÃƒÂ£ sÃ¡ÂºÂµn sÃƒÂ ng trong Studio',
             'Your flashcards are ready in Studio'
           )
         )
@@ -495,7 +496,7 @@ export function StudioColumn({
       showFlashcards(full.title, full.content)
     } catch {
       toast.error(
-        tr('Không mở được thẻ ghi nhớ', 'Failed to open flashcards')
+        tr('KhÃƒÂ´ng mÃ¡Â»Å¸ Ã„â€˜Ã†Â°Ã¡Â»Â£c thÃ¡ÂºÂ» ghi nhÃ¡Â»â€º', 'Failed to open flashcards')
       )
     }
   }
@@ -559,11 +560,16 @@ export function StudioColumn({
     },
     {
       id: 'reports',
-      label: tr('Báo cáo', 'Reports'),
+      label: tr('BÃƒÂ¡o cÃƒÂ¡o', 'Reports'),
       icon: FileText,
       onClick: () => setReportConfigOpen(true),
     },
-  ]
+    {
+      id: 'research-planner',
+      label: tr('Research Planner', 'Research Planner'),
+      icon: ClipboardList,
+      onClick: () => setResearchPlannerOpen(true),
+    },  ]
 
   return (
     <>
@@ -621,11 +627,11 @@ export function StudioColumn({
                   <PendingRow
                     icon={Network}
                     title={tr(
-                      'Đang tạo sơ đồ tư duy...',
+                      'Ã„Âang tÃ¡ÂºÂ¡o sÃ†Â¡ Ã„â€˜Ã¡Â»â€œ tÃ†Â° duy...',
                       'Generating mind map...'
                     )}
                     hint={tr(
-                      'Có thể mất đến một phút',
+                      'CÃƒÂ³ thÃ¡Â»Æ’ mÃ¡ÂºÂ¥t Ã„â€˜Ã¡ÂºÂ¿n mÃ¡Â»â„¢t phÃƒÂºt',
                       'This can take up to a minute'
                     )}
                   />
@@ -635,11 +641,11 @@ export function StudioColumn({
                   <PendingRow
                     icon={ClipboardList}
                     title={tr(
-                      'Đang tạo bài kiểm tra...',
+                      'Ã„Âang tÃ¡ÂºÂ¡o bÃƒÂ i kiÃ¡Â»Æ’m tra...',
                       'Generating quiz...'
                     )}
                     hint={tr(
-                      'Có thể mất đến một phút',
+                      'CÃƒÂ³ thÃ¡Â»Æ’ mÃ¡ÂºÂ¥t Ã„â€˜Ã¡ÂºÂ¿n mÃ¡Â»â„¢t phÃƒÂºt',
                       'This can take up to a minute'
                     )}
                   />
@@ -649,11 +655,11 @@ export function StudioColumn({
                   <PendingRow
                     icon={Layers}
                     title={tr(
-                      'Đang tạo thẻ ghi nhớ...',
+                      'Ã„Âang tÃ¡ÂºÂ¡o thÃ¡ÂºÂ» ghi nhÃ¡Â»â€º...',
                       'Generating flashcards...'
                     )}
                     hint={tr(
-                      'Có thể mất đến một phút',
+                      'CÃƒÂ³ thÃ¡Â»Æ’ mÃ¡ÂºÂ¥t Ã„â€˜Ã¡ÂºÂ¿n mÃ¡Â»â„¢t phÃƒÂºt',
                       'This can take up to a minute'
                     )}
                   />
@@ -690,7 +696,7 @@ export function StudioColumn({
                         </h4>
                         <p className="truncate text-xs text-muted-foreground">
                           {kindLabel}
-                          {' · '}
+                          {' Ã‚Â· '}
                           {formatDistanceToNow(new Date(note.updated), {
                             addSuffix: true,
                             locale: getDateLocale(language),
@@ -718,7 +724,7 @@ export function StudioColumn({
                             }}
                           >
                             <Pencil className="mr-2 h-4 w-4" />
-                            {tr('Đổi tên', 'Rename')}
+                            {tr('Ã„ÂÃ¡Â»â€¢i tÃƒÂªn', 'Rename')}
                           </DropdownMenuItem>
 
                           <DropdownMenuItem
@@ -742,7 +748,7 @@ export function StudioColumn({
                 <div className="pt-3">
                   <div className="mb-2 flex items-center justify-between px-1">
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {tr('Sản phẩm đã tạo', 'Studio Outputs')}
+                      {tr('SÃ¡ÂºÂ£n phÃ¡ÂºÂ©m Ã„â€˜ÃƒÂ£ tÃ¡ÂºÂ¡o', 'Studio Outputs')}
                     </h3>
                     {reportsLoading && <LoadingSpinner />}
                   </div>
@@ -761,12 +767,12 @@ export function StudioColumn({
                       <div className="min-w-0 flex-1">
                         <h4 className="truncate text-sm font-medium">
                           {report.title ||
-                            tr('Báo cáo không có tiêu đề', 'Untitled report')}
+                            tr('BÃƒÂ¡o cÃƒÂ¡o khÃƒÂ´ng cÃƒÂ³ tiÃƒÂªu Ã„â€˜Ã¡Â»Â', 'Untitled report')}
                         </h4>
 
                         <p className="truncate text-xs text-muted-foreground">
-                          {tr('Báo cáo AI', 'AI report')}
-                          {' · '}
+                          {tr('BÃƒÂ¡o cÃƒÂ¡o AI', 'AI report')}
+                          {' Ã‚Â· '}
                           {formatDistanceToNow(
                             new Date(report.updated || report.created),
                             {
@@ -786,7 +792,7 @@ export function StudioColumn({
                   {!reportsLoading && reports.length === 0 && (
                     <p className="px-1 py-2 text-xs text-muted-foreground">
                       {tr(
-                        'Chưa có sản phẩm nào được tạo.',
+                        'ChÃ†Â°a cÃƒÂ³ sÃ¡ÂºÂ£n phÃ¡ÂºÂ©m nÃƒÂ o Ã„â€˜Ã†Â°Ã¡Â»Â£c tÃ¡ÂºÂ¡o.',
                         'No outputs created yet.'
                       )}
                     </p>
@@ -800,7 +806,7 @@ export function StudioColumn({
                   !generateFlashcards.isPending && (
                     <p className="px-1 pt-2 text-xs text-muted-foreground">
                       {tr(
-                        'Kết quả bạn tạo trong Studio sẽ được lưu ở đây. Chọn một công cụ ở trên để bắt đầu.',
+                        'KÃ¡ÂºÂ¿t quÃ¡ÂºÂ£ bÃ¡ÂºÂ¡n tÃ¡ÂºÂ¡o trong Studio sÃ¡ÂºÂ½ Ã„â€˜Ã†Â°Ã¡Â»Â£c lÃ†Â°u Ã¡Â»Å¸ Ã„â€˜ÃƒÂ¢y. ChÃ¡Â»Ân mÃ¡Â»â„¢t cÃƒÂ´ng cÃ¡Â»Â¥ Ã¡Â»Å¸ trÃƒÂªn Ã„â€˜Ã¡Â»Æ’ bÃ¡ÂºÂ¯t Ã„â€˜Ã¡ÂºÂ§u.',
                         'Outputs you create in Studio are saved here. Pick a tool above to get started.'
                       )}
                     </p>
@@ -879,6 +885,11 @@ export function StudioColumn({
         confirmVariant="destructive"
       />
 
+      <ResearchPlannerDialog
+        open={researchPlannerOpen}
+        onOpenChange={setResearchPlannerOpen}
+        notebookId={notebookId}
+      />
       <ReportCreationDialog
         open={reportConfigOpen}
         onOpenChange={setReportConfigOpen}
@@ -907,3 +918,4 @@ export function StudioColumn({
     </>
   )
 }
+

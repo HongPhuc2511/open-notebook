@@ -1,0 +1,25 @@
+DEFINE TABLE research_plan SCHEMAFULL;
+DEFINE FIELD notebook_id ON research_plan TYPE string;
+DEFINE FIELD title ON research_plan TYPE string;
+DEFINE FIELD description ON research_plan TYPE option<string>;
+DEFINE FIELD objective ON research_plan TYPE option<string>;
+DEFINE FIELD start_date ON research_plan TYPE option<string>;
+DEFINE FIELD due_date ON research_plan TYPE option<string>;
+DEFINE FIELD status ON research_plan TYPE string DEFAULT "active";
+DEFINE FIELD created_at ON research_plan TYPE datetime DEFAULT time::now();
+DEFINE FIELD updated_at ON research_plan TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_plan_notebook ON research_plan FIELDS notebook_id;
+
+DEFINE TABLE research_task SCHEMAFULL;
+DEFINE FIELD plan_id ON research_task TYPE string;
+DEFINE FIELD title ON research_task TYPE string;
+DEFINE FIELD description ON research_task TYPE option<string>;
+DEFINE FIELD phase ON research_task TYPE option<string>;
+DEFINE FIELD status ON research_task TYPE string DEFAULT "todo";
+DEFINE FIELD priority ON research_task TYPE string DEFAULT "medium";
+DEFINE FIELD due_date ON research_task TYPE option<string>;
+DEFINE FIELD progress_note ON research_task TYPE option<string>;
+DEFINE FIELD sort_order ON research_task TYPE int DEFAULT 0;
+DEFINE FIELD created_at ON research_task TYPE datetime DEFAULT time::now();
+DEFINE FIELD updated_at ON research_task TYPE datetime DEFAULT time::now();
+DEFINE INDEX research_task_plan ON research_task FIELDS plan_id;

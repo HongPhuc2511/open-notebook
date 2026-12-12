@@ -1,4 +1,4 @@
-﻿# Load environment variables
+# Load environment variables
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -31,6 +31,7 @@ from api.routers import (
     embedding,
     embedding_rebuild,
     episode_profiles,
+
     insights,
     languages,
     models,
@@ -39,6 +40,7 @@ from api.routers import (
     podcasts,
     providers,
     reports,
+    research_planner,
     search,
     settings,
     source_chat,
@@ -404,6 +406,8 @@ app.include_router(source_chat.router, prefix="/api", tags=["source-chat"])
 app.include_router(credentials.router, prefix="/api", tags=["credentials"])
 app.include_router(providers.router, prefix="/api", tags=["providers"])
 app.include_router(reports.router, prefix="/api", tags=["reports"])
+app.include_router(research_planner.router, prefix="/api", tags=["research-planner"])
+
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(languages.router, prefix="/api", tags=["languages"])
 
@@ -416,4 +420,6 @@ async def root():
 @app.get("/health")
 async def health():
     return {"status": "healthy"}
+
+
 
